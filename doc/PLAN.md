@@ -23,14 +23,16 @@
 - [ ] **Measure OpenRouter reasoning replay**:
   - OpenAI Completions messages count visible thinking only, so encrypted reasoning that OpenRouter replays in `reasoning_details` is not counted. See `doc/THINKING.md`.
   - Measure first: send the same history twice, with and without `reasoning_details`, to an Anthropic keep-all model with caching off, and compare `prompt_tokens` with `usage.reasoning`.
+  - Use Pi 1.8.0 or later, because older versions replayed broken details.
   - If they match, count `usage.reasoning` for messages whose details all have `format: "anthropic-claude-v1"`. Keep other formats visible-only until they are measured too.
   - Record the measurements in `doc/THINKING.md`.
 
-- [ ] **Recheck OpenRouter `reasoning_details` after Pi 1.8.0**:
+- [x] **Recheck OpenRouter `reasoning_details` after Pi 1.8.0**:
   - Pi 1.8.0 no longer drops or merges Claude thinking signatures across `reasoning_details` entries over OpenRouter or Bifrost ([#9534](https://github.com/earendil-works/pi/issues/9534), [#12615](https://github.com/earendil-works/pi/issues/12615)).
   - Counting stays visible-only, so token numbers do not change.
   - Check that the `thinkingSignature` forms in `doc/THINKING.md` still match Pi 1.8.0, and update the "Checked against" version.
   - Plan the measurement in "Measure OpenRouter reasoning replay" against Pi 1.8.0 or later, because older versions replayed broken details.
+  - Done: only stream merging changed. The stored forms, replay, and cross-model drop are the same as in Pi 1.7.0, so no code change.
 
 - [ ] **Measure Copilot `reasoning_opaque` replay**:
   - Copilot Completions messages (Gemini, Kimi) count visible thinking only, so the replayed `reasoning_opaque` is not counted. See `doc/THINKING.md`.
