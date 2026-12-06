@@ -62,7 +62,7 @@ across the message and then allocated back to the individual preview entries.
 
 For `openai-completions` messages, the estimator ignores both
 `usage.reasoning` and signatures, so `countedTokens = visibleTokens` and no
-invisible-reasoning annotation is shown. Checked against Pi 1.7.0:
+invisible-reasoning annotation is shown. Checked against Pi 1.8.0:
 
 - `thinkingSignature` holds replay data, not an envelope that Pi tokenizes.
   It has one of three forms: a field name (`reasoning_content`, `reasoning`,
@@ -81,7 +81,10 @@ invisible-reasoning annotation is shown. Checked against Pi 1.7.0:
 Two replay paths can carry hidden reasoning. Their cost is unmeasured, so
 these messages also stay visible-only:
 
-- OpenRouter `reasoning_details` can carry encrypted reasoning.
+- OpenRouter `reasoning_details` can carry encrypted reasoning. Since Pi 1.8.0,
+  entries with different `index` values stay separate and keep their Claude
+  `signature` ([#9534](https://github.com/earendil-works/pi/issues/9534),
+  [#12615](https://github.com/earendil-works/pi/issues/12615)).
 - Since Pi 1.7.0, GitHub Copilot Completions models (Gemini and Kimi) replay
   `reasoning_opaque`
   ([#12418](https://github.com/earendil-works/pi/issues/12418)). Copilot

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.1] - 06.12.2026
+
+### Changed
+* `[usage]` Color the header usage like Pi's footer: warning above 70%, error above 90%.
+
+### Fixed
+* `[usage]` Fit content above the context window into the map and show it as Overflow.
+* `[views]` Accept `q`, `j`/`k`, `/`, and `n`/`N` sent as Kitty or `modifyOtherKeys` sequences.
+
+---
+
 ## [0.9.0] - 27.11.2026
 
 Adds selectable usage map icon styles and a cleaner, more aligned look for both views,

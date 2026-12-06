@@ -9,7 +9,8 @@ how the latest request's changes apply to the current branch.
 
 Keep the usage summary prominent. Distinguish pi-reported usage from category
 estimates rather than making them appear to reconcile exactly. Preserve an
-indication when the total is estimated or unavailable.
+indication when the total is estimated or unavailable. Color the summary like
+pi's footer: warning above 70% of the window, error above 90%.
 
 Model identity is secondary to the summary and active map scale. Narrow layouts
 may omit it or stack metadata rather than abbreviating it ambiguously. Show
@@ -58,6 +59,11 @@ showing a smaller range with headroom. Both start at zero and contain all
 estimated occupied content; zoom changes the denominator, not the category
 order, classification, or totals.
 
+When estimated content overflows the context window, both scales widen to the
+estimate, so the map keeps its configured shape and every category its true
+size. Cells past the window keep their category glyph and color on the theme's
+error background, and Fit offers no zoom.
+
 Make an active Fit scale clear so it cannot be mistaken for context-window
 fullness. Cell resolution uses the displayed range; legend percentages follow
 the separate view-local percentage scale below. Keep the auto-compaction
@@ -88,7 +94,10 @@ when neither scale has a denominator.
 Favor a compact top-level composition. Tool Output exposes its per-tool
 breakdown for direct inspection; other aggregate breakdowns stay collapsed.
 Free space and the auto-compaction reserve remain visible as capacity, not
-previewable content. They scroll with the legend but cursor navigation skips
+previewable content. On overflow, an Overflow row follows Free Space with the
+estimated tokens above the window. Its marker repeats the map's overflow tint,
+so it also explains the map, and its label uses the error state color, which
+category color overrides never change. They scroll with the legend but cursor navigation skips
 them. A scrolling legend must remain usable independently of the map.
 
 Usage shows the resulting composition, not a history of changes. Request-only

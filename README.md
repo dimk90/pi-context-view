@@ -1,7 +1,7 @@
 # pi-context-view
 
 <p align="center">
-  <img width="490" src="https://media.githubusercontent.com/media/dimk90/pi-context-view/a553932768bba22995a70a6c2f9fa4f4f50d8dee/doc/images/pi-context-view.png">
+  <img width="492" src="https://media.githubusercontent.com/media/dimk90/pi-context-view/a553932768bba22995a70a6c2f9fa4f4f50d8dee/doc/images/pi-context-view.png">
   <br>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="License: MIT"></a>
   <a href="https://www.npmjs.com/package/pi-context-view"><img src="https://img.shields.io/npm/v/pi-context-view?style=flat-square&amp;logoColor=white" alt="npm version"></a>
@@ -34,7 +34,7 @@ injected by other extensions.
   defaults, useful for
   [customization](https://github.com/dimk90/pi-context-view#customization).
 
-## Demo: `/context`
+## Demo: `usage`
 
 See what fills your context, for example, what survives compaction:
 

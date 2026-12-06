@@ -146,9 +146,9 @@ export function matchStatus(active: boolean, count: number, current: number | un
 
 /** Match step a key requests: `n` for the next match, `N` for the previous one. */
 export function matchStepDirection(data: string): -1 | 1 | undefined {
-	if (data === "n")
+	if (matchesKey(data, "n"))
 		return 1;
-	if (data === "N")
+	if (matchesKey(data, "shift+n"))
 		return -1;
 
 	return undefined;

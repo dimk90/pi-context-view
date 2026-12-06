@@ -630,6 +630,75 @@ test("UsageView shows a non-selectable Auto-Compact Buffer row before Free Space
 	assert.ok(!ending.some((line) => /→ [⛝⛶]/.test(line)));
 });
 
+test("UsageView shows content above the context window as an Overflow row and tinted map cells", () => {
+	// 43.8k estimated tokens in a 20k window: 23.8k overflow, 119% of the window
+	const overflowUsage: ContextUsageSnapshot = {
+		...usage(),
+		reported: { tokens: 45_000, contextWindow: 20_000, percent: 225 },
+		autoCompactReserveTokens: 16_384,
+	};
+	const theme = createTheme();
+	const view = createView(theme, { usage: overflowUsage }, () => {}, () => 100);
+	const lines = view.render(80);
+	const plain = lines.map(stripSgr);
+
+	assert.ok(lines[2]?.includes(theme.fg("error", "45k/20k (225%)")), "the header turns error like Pi's footer");
+
+	const freeLine = plain.findIndex((line) => line.includes("⛶ Free Space"));
+	assert.match(plain[freeLine] ?? "", /⛶ Free Space \.{2,}\s+0\s+0%$/);
+	assert.match(plain[freeLine + 1] ?? "", /■ Overflow \.{2,}\s+23\.8k\s+119%$/);
+	// The marker repeats the map tint, and the label uses the state color
+	assert.ok(lines[freeLine + 1]?.includes(theme.bg("toolErrorBg", theme.fg("text", "■"))));
+	assert.ok(lines[freeLine + 1]?.includes(theme.fg("error", "Overflow")));
+	assert.ok(!plain.some((line) => line.includes("Auto-Compact Buffer")), "no reserve is left");
+
+	// End stops on the last category; capacity rows are never selected
+	view.handleInput("\u001b[4~");
+	assert.ok(!view.render(80).map(stripSgr).some((line) => /→ (⛶|■ Overflow)/.test(line)));
+
+	// The map keeps its shape, covers the whole estimate, and offers no zoom
+	assert.ok(plain.some((line) => line.endsWith(`⛶ - Block Size: ${formatTokens(Math.round(43_800 / 256))} (0.4%)`)));
+	assert.ok(!plain.some((line) => line.includes("Zoom")));
+
+	// The window ends at 20k / 43.8k × 256 ≈ 116.9 cells: rows 0–6 fit, row 7 starts tinting at column 5
+	const mapLines = lines.filter((line) => /^[■◧▦⛝⛶]( [■◧▦⛝⛶]){15}/.test(stripSgr(line)));
+	assert.equal(mapLines.length, 16);
+	const tint = theme.getBgAnsi("toolErrorBg");
+	assert.ok(mapLines.slice(0, 7).every((line) => !line.includes(tint)));
+	assert.ok(mapLines.slice(7).every((line) => line.includes(tint)));
+	// Tinted cells keep their category color
+	const outputColor = DEFAULT_CATEGORY_COLORS.get("tool-output");
+	assert.ok(outputColor !== undefined);
+	assert.ok(mapLines.some((line) => line.includes(theme.bg("toolErrorBg", colorize(theme, outputColor, "■")))));
+
+	// Content scale hides the overflow share like other capacity percentages
+	view.handleInput("p");
+	const contentPlain = view.render(80).map(stripSgr);
+	assert.ok(contentPlain.some((line) => /■ Overflow \.{2,}\s+23\.8k$/.test(line)));
+});
+
+test("UsageView colors the usage summary with Pi footer's thresholds", () => {
+	const theme = createTheme();
+	/** Header line for Pi-reported usage of a 100k window. */
+	const header = (tokens: number | undefined) => createView(theme, {
+		usage: { ...usage(), reported: { tokens, contextWindow: 100_000, percent: tokens && tokens / 1_000 } },
+	}, () => {}, () => 40).render(80)[2] ?? "";
+
+	assert.ok(header(70_000).includes(theme.fg("text", "70k/100k (70%)")));
+	assert.ok(header(71_000).includes(theme.fg("warning", "71k/100k (71%)")));
+	assert.ok(header(91_000).includes(theme.fg("error", "91k/100k (91%)")));
+	// Without reported tokens, the marked estimate of 43.8k decides the color
+	assert.ok(header(undefined).includes(theme.fg("text", "≈43.8k/100k (44%)")));
+});
+
+test("UsageView shows no Overflow row or tint when content fits the window", () => {
+	const theme = createTheme();
+	const lines = createView(theme, { usage: usage() }, () => {}, () => 100).render(80);
+
+	assert.ok(!lines.some((line) => stripSgr(line).includes("Overflow")));
+	assert.ok(!lines.some((line) => line.includes(theme.getBgAnsi("toolErrorBg"))));
+});
+
 test("UsageView hides the Auto-Compact Buffer when no reserve is provided", () => {
 	const view = createView(createTheme(), { usage: usage() }, () => {}, () => 34);
 	const plain = view.render(80).map(stripSgr);
@@ -674,6 +743,19 @@ test("UsageView falls back to estimated post-compaction usage and closes on Esca
 
 	view.handleInput("\u001b");
 	assert.equal(closed, true);
+});
+
+test("UsageView closes on q sent as CSI-u or modifyOtherKeys sequences", () => {
+	for (const q of ["\u001b[113u", "\u001b[27;1;113~"]) {
+		let closed = false;
+		const view = createView(createTheme(), { usage: usage() }, () => {
+			closed = true;
+		}, () => 24);
+
+		view.render(80);
+		view.handleInput(q);
+		assert.equal(closed, true, JSON.stringify(q));
+	}
 });
 
 test("UsageView expands only direct Tool Output children and scrolls long tool lists", () => {
@@ -903,7 +985,10 @@ test("UsageView scrolls a single Tool Output child and restores its category sel
 	const top = aliases.render(80);
 	assert.deepEqual(arrows.render(80), top);
 
-	const keyAliases = [["\u001b[B", "j"], ["\u001b[A", "k"], ["\u001b[6~", "\u0004"], ["\u001b[5~", "\u0015"]];
+	const keyAliases = [
+		["\u001b[B", "j"], ["\u001b[A", "k"], ["\u001b[B", "\u001b[106u"], ["\u001b[A", "\u001b[27;1;107~"],
+		["\u001b[6~", "\u0004"], ["\u001b[5~", "\u0015"],
+	];
 	for (const [key, alias] of keyAliases) {
 		arrows.handleInput(key);
 		aliases.handleInput(alias);

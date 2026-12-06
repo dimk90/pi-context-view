@@ -1,10 +1,6 @@
 
 # Backlog
 
-- [ ] Fix more than 100% context windows:
-  - Discuss what to do.
-  - Since Pi 1.7.0, Pi's own estimate no longer counts `!!` output ([#12513](https://github.com/earendil-works/pi/issues/12513)). Usage already excluded it. Check whether the overflow still happens.
-
 - [ ] **Collapse/Expand groups in Injection view**:
   - Show max 4 items.
   - Collapse group automatically if it contains more than 4 items.
@@ -16,6 +12,7 @@
 - [ ] **Measure OpenRouter reasoning replay**:
   - OpenAI Completions messages count visible thinking only, so encrypted reasoning that OpenRouter replays in `reasoning_details` is not counted. See `doc/THINKING.md`.
   - Measure first: send the same history twice, with and without `reasoning_details`, to an Anthropic keep-all model with caching off, and compare `prompt_tokens` with `usage.reasoning`.
+  - Use Pi 1.8.0 or later, because older versions replayed broken details.
   - If they match, count `usage.reasoning` for messages whose details all have `format: "anthropic-claude-v1"`. Keep other formats visible-only until they are measured too.
   - Record the measurements in `doc/THINKING.md`.
 

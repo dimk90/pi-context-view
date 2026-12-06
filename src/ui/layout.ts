@@ -99,12 +99,12 @@ export function normalizeTerminalRows(rows: number): number {
 
 /** Whether input requests one step backwards: Up or vim-style `k`. */
 export function isStepBackKey(data: string): boolean {
-	return matchesKey(data, Key.up) || data === "k";
+	return matchesKey(data, Key.up) || matchesKey(data, "k");
 }
 
 /** Whether input requests one step forwards: Down or vim-style `j`. */
 export function isStepForwardKey(data: string): boolean {
-	return matchesKey(data, Key.down) || data === "j";
+	return matchesKey(data, Key.down) || matchesKey(data, "j");
 }
 
 /** Whether input requests one page backwards: PgUp or `Ctrl+U`. */

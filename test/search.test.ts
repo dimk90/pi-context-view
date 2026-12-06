@@ -9,6 +9,7 @@ import {
 	highlightLine,
 	labelMatches,
 	matchStatus,
+	matchStepDirection,
 	PreviewSearch,
 	searchableContent,
 	searchHints,
@@ -99,6 +100,14 @@ test("matchStatus reports blank, none, an ordinal, or a counted noun", () => {
 	assert.equal(matchStatus(true, 4, 1), "2/4");
 	assert.equal(matchStatus(true, 1, undefined), "1 match");
 	assert.equal(matchStatus(true, 5, undefined), "5 matches");
+});
+
+test("matchStepDirection reads n and Shift+N sent as text, CSI-u, or modifyOtherKeys sequences", () => {
+	for (const next of ["n", "\u001b[110u", "\u001b[110;65u", "\u001b[27;1;110~"])
+		assert.equal(matchStepDirection(next), 1, JSON.stringify(next));
+	for (const previous of ["N", "\u001b[110:78;2u", "\u001b[110;2u", "\u001b[27;2;78~"])
+		assert.equal(matchStepDirection(previous), -1, JSON.stringify(previous));
+	assert.equal(matchStepDirection("\u001b[110;5u"), undefined, "Ctrl+N is not a match step");
 });
 
 test("PreviewSearch selects from the anchor while typing, then wraps through matches", () => {

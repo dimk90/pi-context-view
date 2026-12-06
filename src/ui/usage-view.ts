@@ -4,7 +4,7 @@
  * rows, direct uncapped content for single-entry categories, and chronological
  * block streams with opt-in full content for multi-entry categories.
  */
-import type { ExtensionCommandContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ExtensionCommandContext, Theme, ThemeBg, ThemeColor } from "@earendil-works/pi-coding-agent";
 import {
 	Key,
 	matchesKey,
@@ -108,6 +108,13 @@ const MAP_KEY_SIZE_LABEL = "Block Size";
 const MAP_KEY_DETAILED_SPARE_ROWS = 5;
 /** Rows the single-line key costs beside the complete legend: one separator plus one key row. */
 const MAP_KEY_COMPACT_SPARE_ROWS = 2;
+/** State colors of content above the context window; category color overrides never apply to them. */
+const OVERFLOW_COLOR: ThemeColor = "error";
+const OVERFLOW_BACKGROUND: ThemeBg = "toolErrorBg";
+const OVERFLOW_LABEL = "Overflow";
+/** Usage percentages above which Pi's footer turns error and warning; the header matches them. */
+const USAGE_ERROR_PERCENT = 90;
+const USAGE_WARNING_PERCENT = 70;
 /** Hint-row names of the percentage scales, in toggle order. */
 const PERCENTAGE_SCALE_LABELS = ["Window", "Content"];
 
@@ -155,8 +162,14 @@ interface FreeLegendRow {
 	readonly tokens: number;
 }
 
+/** The non-selectable row of estimated content above the context window, shown only when it overflows. */
+interface OverflowLegendRow {
+	readonly type: "overflow";
+	readonly tokens: number;
+}
+
 /** One row of the legend beside the map. */
-type LegendRow = CategoryLegendRow | BufferLegendRow | FreeLegendRow;
+type LegendRow = CategoryLegendRow | BufferLegendRow | FreeLegendRow | OverflowLegendRow;
 
 /** Shared legend alignment: the token value column and the token field width. */
 interface LegendColumns {
@@ -336,7 +349,7 @@ export class UsageView {
 				this.handleContentInput(data);
 			return;
 		}
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			this.dispose();
 			this.done(undefined);
 			return;
@@ -641,12 +654,11 @@ export class UsageView {
 		}
 
 		const spaced = width >= SPACED_MAP_MIN_WIDTH;
-		const separator = spaced ? " " : "";
 		const mapLines = Array.from({ length: map.rows }, (_, row) => {
 			const start = row * map.columns;
 			const cells = map.cells.slice(start, start + map.columns);
 
-			return cells.map((cell) => this.mapCell(cell)).join(separator);
+			return this.mapRow(cells, spaced);
 		});
 		const mapWidth = map.columns + (spaced ? map.columns - 1 : 0);
 		const gap = spaced ? SPACED_MAP_COLUMN_GAP : MAP_COLUMN_GAP;
@@ -778,7 +790,10 @@ export class UsageView {
 		);
 	}
 
-	/** Pi-reported usage/window metadata, with a marked estimate when current usage is unknown. */
+	/**
+	 * Pi-reported usage/window metadata, with a marked estimate when current
+	 * usage is unknown. Colored by usage like Pi's footer.
+	 */
 	private reportedSummary(): string {
 		const reported = this.usage.reported;
 		if (reported === undefined)
@@ -786,21 +801,24 @@ export class UsageView {
 
 		const contextWindow = formatTokens(reported.contextWindow);
 		if (reported.tokens === undefined) {
-			const percent = formatPercent(this.usage.estimatedTokens / reported.contextWindow);
+			const ratio = this.usage.estimatedTokens / reported.contextWindow;
 			return this.theme.fg(
-				"text",
-				`≈${formatTokens(this.usage.estimatedTokens)}/${contextWindow} (${percent})`,
+				usageColor(ratio * 100),
+				`≈${formatTokens(this.usage.estimatedTokens)}/${contextWindow} (${formatPercent(ratio)})`,
 			);
 		}
 
 		const percent = reported.percent === undefined ? "" : ` (${formatPercent(reported.percent / 100)})`;
 
-		return this.theme.fg("text", `${formatTokens(reported.tokens)}/${contextWindow}${percent}`);
+		return this.theme.fg(
+			usageColor(reported.percent ?? 0),
+			`${formatTokens(reported.tokens)}/${contextWindow}${percent}`,
+		);
 	}
 
 	/**
 	 * All legend rows: top-level categories, Tool Output children, then the
-	 * non-selectable auto-compact buffer and free space.
+	 * non-selectable auto-compact buffer, free space, and overflow.
 	 */
 	private buildLegendRows(): LegendRow[] {
 		const rows: LegendRow[] = buildCategoryLegendRows(this.usage.categories);
@@ -812,7 +830,20 @@ export class UsageView {
 		if (freeTokens !== undefined)
 			rows.push({ type: "free", tokens: freeTokens });
 
+		const overflowTokens = this.overflowTokens();
+		if (overflowTokens > 0)
+			rows.push({ type: "overflow", tokens: overflowTokens });
+
 		return rows;
+	}
+
+	/** Estimated tokens above the context window; zero when the content fits or without a context window. */
+	private overflowTokens(): number {
+		const contextWindow = this.usage.reported?.contextWindow;
+		if (contextWindow === undefined || contextWindow <= 0)
+			return 0;
+
+		return Math.max(0, this.usage.estimatedTokens - contextWindow);
 	}
 
 	/** Tokens auto-compaction keeps unoccupied; zero when disabled or without a context window. */
@@ -882,6 +913,8 @@ export class UsageView {
 			return `${this.icons.buffer} Auto-Compact Buffer`;
 		if (row.type === "free")
 			return `${this.icons.free} Free Space`;
+		if (row.type === "overflow")
+			return `${this.icons.full} ${OVERFLOW_LABEL}`;
 
 		const indent = "  ".repeat(row.depth);
 		const marker = categoryMarker(this.icons, row.category.id, row.depth);
@@ -898,6 +931,11 @@ export class UsageView {
 		if (row.type === "free") {
 			const color = this.categoryColor(FREE_SPACE_CATEGORY_ID);
 			return `${this.paint(color, this.icons.free)} ${this.theme.fg(selected ? "accent" : "text", "Free Space")}`;
+		}
+		if (row.type === "overflow") {
+			// The marker repeats the map's overflow tint, so this row also explains it
+			const marker = this.theme.bg(OVERFLOW_BACKGROUND, this.theme.fg("text", this.icons.full));
+			return `${marker} ${this.theme.fg(OVERFLOW_COLOR, OVERFLOW_LABEL)}`;
 		}
 
 		const indent = "  ".repeat(row.depth);
@@ -932,8 +970,32 @@ export class UsageView {
 		return this.percentageScale === "content" ? "Content" : "Window";
 	}
 
-	/** Colored occupied/partial/buffer/free glyph for one map cell. */
+	/**
+	 * One map row. The gap between two overflow cells shares their tint, so the
+	 * overflow reads as one region rather than separate tinted cells.
+	 */
+	private mapRow(cells: readonly UsageMapCell[], spaced: boolean): string {
+		return cells.map((cell, index) => {
+			const glyph = this.mapCell(cell);
+			if (index === 0 || !spaced)
+				return glyph;
+
+			const gap = cell.overflow === true && cells[index - 1]?.overflow === true
+				? this.theme.bg(OVERFLOW_BACKGROUND, " ")
+				: " ";
+
+			return `${gap}${glyph}`;
+		}).join("");
+	}
+
+	/** Colored occupied/partial/buffer/free glyph for one map cell, tinted when it lies past the window. */
 	private mapCell(cell: UsageMapCell): string {
+		const glyph = this.mapCellGlyph(cell);
+		return cell.overflow === true ? this.theme.bg(OVERFLOW_BACKGROUND, glyph) : glyph;
+	}
+
+	/** Colored occupied/partial/buffer/free glyph for one map cell, without the overflow tint. */
+	private mapCellGlyph(cell: UsageMapCell): string {
 		if (cell.fill === "buffer") {
 			return this.paint(this.categoryColor(AUTO_COMPACT_BUFFER_CATEGORY_ID), this.icons.buffer);
 		}
@@ -978,7 +1040,7 @@ export class UsageView {
 	/** `/` opens the search prompt and `n`/`N` step through matches; false for any other key. */
 	private handleSearchKey(data: string, anchorRow: number): boolean {
 		const matchStep = matchStepDirection(data);
-		if (data === SEARCH_KEY) {
+		if (matchesKey(data, SEARCH_KEY)) {
 			this.search.edit(anchorRow);
 		} else if (matchStep !== undefined) {
 			this.search.step(matchStep);
@@ -992,7 +1054,7 @@ export class UsageView {
 
 	/** Block navigation, block opening, and return-to-list keys. */
 	private handlePreviewInput(data: string): void {
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			this.closePreview();
 			return;
 		}
@@ -1033,7 +1095,7 @@ export class UsageView {
 
 	/** Scroll full content and return to its category or originating block stream. */
 	private handleContentInput(data: string): void {
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			if (this.openBlockIndex === undefined)
 				this.closePreview();
 			else
@@ -1676,7 +1738,17 @@ function categoryMarker(icons: IconStyle, categoryId: string, depth: number): st
 	return categoryId === "compacted-data" ? icons.compacted : icons.full;
 }
 
-/** Token estimate carried by category, buffer, or free-space legend rows. */
+/** Summary color for a usage percentage, with Pi footer's thresholds. */
+function usageColor(percent: number): ThemeColor {
+	if (percent > USAGE_ERROR_PERCENT)
+		return "error";
+	if (percent > USAGE_WARNING_PERCENT)
+		return "warning";
+
+	return "text";
+}
+
+/** Token estimate carried by category, buffer, free-space, or overflow legend rows. */
 function legendTokens(row: LegendRow): number {
 	return row.type === "category" ? row.category.tokens : row.tokens;
 }

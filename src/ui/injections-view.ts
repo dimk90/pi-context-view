@@ -218,7 +218,7 @@ export class InjectionsView {
 			this.copyRowSelection();
 			return;
 		}
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			if (this.filter.active)
 				this.clearFilter();
 			else {
@@ -227,7 +227,7 @@ export class InjectionsView {
 			}
 			return;
 		}
-		if (data === SEARCH_KEY) {
+		if (matchesKey(data, SEARCH_KEY)) {
 			if (!this.filter.active)
 				this.unfilteredNavigator = this.navigator;
 			this.filter.edit();
@@ -525,11 +525,11 @@ export class InjectionsView {
 			this.copyPreviewItem();
 			return;
 		}
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			this.closePreview();
 			return;
 		}
-		if (data === SEARCH_KEY) {
+		if (matchesKey(data, SEARCH_KEY)) {
 			this.previewSearch.edit(this.previewScroller.offset);
 			this.clearCache();
 			return;
