@@ -72,7 +72,7 @@ try {
 	const codemodeOnly = process.argv[2];
 	const localExtensions = process.argv[3];
 	if (![codemodeOnly, localExtensions].every((value) => value === "true" || value === "false")) {
-		throw new Error("Run this helper through demo-injections.sh.");
+		throw new Error("Run this helper through demo.sh.");
 	}
 	process.exitCode = await runMock(codemodeOnly === "true", localExtensions === "true", process.argv.slice(4));
 } catch (error) {

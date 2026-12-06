@@ -1,10 +1,10 @@
 #!/bin/bash
 #
 # Start pi with this working copy of pi-context-view and explicitly selected
-# request-only injection demo extensions, for demo recordings.
+# demo extensions, for demo recordings.
 #
 # Usage:
-#   ./scripts/demo-injections.sh [demo flags...] [pi arguments...]
+#   ./scripts/demo.sh [demo flags...] [pi arguments...]
 #
 #   --context       load one conversation addition, modification, and deletion
 #   --system        load one section addition, modification, deletion, and an attributed tool
@@ -16,8 +16,8 @@
 #   --after         load pi-context-view before the selected demo extensions
 #   --local         also load locally installed extensions (omit --no-extensions)
 #
-# Fixtures live in scripts/demo-injections/, independently of regular test fixtures.
-# See scripts/demo-injections.md for each group's fixtures and behavior.
+# Fixtures live in scripts/demo/, independently of regular test fixtures.
+# See scripts/demo.md for each group's fixtures and behavior.
 #
 # No demo fixtures load by default. Selected groups load in flag order;
 # --codemode-only combines with any explicitly selected fixtures.
@@ -64,7 +64,7 @@ main() {
     #   $@ - pi arguments - (optional) - passed to pi after the extensions.
     #
     # Example:
-    #   ./scripts/demo-injections.sh --codemode-only --forced --no-session
+    #   ./scripts/demo.sh --codemode-only --forced --no-session
     #
     local monitor_first=false
     local mock=false
@@ -95,7 +95,7 @@ main() {
     local extension_args=()
     local fixture
     for fixture in "${fixtures[@]}"; do
-        extension_args+=(-e "$_DEMO_REPO_ROOT/scripts/demo-injections/$fixture.ts")
+        extension_args+=(-e "$_DEMO_REPO_ROOT/scripts/demo/$fixture.ts")
     done
     if [[ "$monitor_first" == true ]]; then
         extension_args=(-e "$_DEMO_MONITOR" "${extension_args[@]}")
@@ -109,7 +109,7 @@ main() {
 
     if [[ "$mock" == true ]]; then
         # The runner owns cleanup; replace the shell so signals reach it directly
-        exec node "$_DEMO_REPO_ROOT/scripts/demo-injections/demo-mock.ts" "$codemode_only" "$local_extensions" \
+        exec node "$_DEMO_REPO_ROOT/scripts/demo/demo-mock.ts" "$codemode_only" "$local_extensions" \
             "${discovery_args[@]}" "${extension_args[@]}" "$@"
     else
         if [[ "$codemode_only" == true ]]; then

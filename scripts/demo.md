@@ -1,10 +1,11 @@
-# Injection demos
+# Demos
 
-Demo instructions and expected results for the fixtures loaded by
-[`demo-injections.sh`](demo-injections.sh). Expected results follow each
+Demo instructions and expected results for the manual demo fixtures in
+[`scripts/demo/`](demo/), most of them loaded by [`demo.sh`](demo.sh).
+The `*.rec.sh` recording scripts are separate. Expected results follow each
 fixture's header comment and the [capture visibility rules](../doc/architecture/capture.md#scope).
 
-The launcher loads demo-only extensions from [`scripts/demo-injections/`](demo-injections/),
+The launcher loads demo-only extensions from `scripts/demo/`,
 which also holds the `--mock` runner (`demo-mock*.ts`).
 Regular tests use independent fixtures in `test/fixtures/`; neither set imports
 or re-exports the other. Change the demo fixtures without changing regular test
@@ -41,11 +42,11 @@ project resources stay disabled.
 Flags combine without enabling unselected groups:
 
 ```sh
-./scripts/demo-injections.sh --codemode-only --forced --no-session
+./scripts/demo.sh --codemode-only --forced --no-session
 ```
 
-For isolated demo checks, load a file from `scripts/demo-injections/` directly with
-Pi's `-e` option, for example `pi -e ./scripts/demo-injections/section-patch.ts`.
+For isolated demo checks, load a file from `scripts/demo/` directly with
+Pi's `-e` option, for example `pi -e ./scripts/demo/section-patch.ts`.
 The overlapping edits, in-place mutations, reordering, extra message additions,
 and marker-triggered payload deletion remain available this way, but no longer
 load with the overview groups.
@@ -63,7 +64,7 @@ Reopen the view afterwards: the latest real request replaces the probe snapshot.
 Add `--mock` to run the demos without contacting a real LLM:
 
 ```sh
-./scripts/demo-injections.sh --mock --context --system --payload --message
+./scripts/demo.sh --mock --context --system --payload --message
 ```
 
 Send an ordinary prompt, then open `/context injections` as usual. Pi still
@@ -91,7 +92,7 @@ failures and normal interruption. Original files stay unchanged.
 Add `--local` to include your globally installed extensions:
 
 ```sh
-./scripts/demo-injections.sh --mock --local --context --system --payload --message
+./scripts/demo.sh --mock --local --context --system --payload --message
 ```
 
 This loads extensions from the original agent directory, configured global
@@ -119,10 +120,26 @@ demo flow.
 Without `--mock`, the launcher continues to use your normal model and setup.
 `--offline` alone does not prevent model requests.
 
+## Small context window
+
+[`small-window-provider.ts`](demo/small-window-provider.ts) registers
+the fake provider `small-window` with one model, `tiny`. Its context window is
+50k, smaller than the demo session, so usage goes above 100% of the window.
+It never calls a real model and answers every prompt with `ok`.
+Run it directly with Pi, not through the launcher:
+
+```sh
+pi -e . -e ./scripts/demo/small-window-provider.ts --model small-window/tiny \
+   --session scripts/data/demo-session.jsonl --no-extensions --offline
+```
+
+Expected result: Pi's footer and the `/context` header show about 254% of the
+50k window.
+
 ## Combined overview
 
 ```sh
-./scripts/demo-injections.sh --mock --context --system --payload --message
+./scripts/demo.sh --mock --context --system --payload --message
 ```
 
 Send an ordinary prompt, for example:
@@ -158,7 +175,7 @@ so the sample asks the model not to call tools.
 ## Automatic section and attribution demo
 
 ```sh
-./scripts/demo-injections.sh --system --no-session
+./scripts/demo.sh --system --no-session
 ```
 
 | Fixture            | Changes                                                                                                                  |
@@ -198,7 +215,7 @@ in both load orders.
 ## Automatic conversation demo
 
 ```sh
-./scripts/demo-injections.sh --context --message --no-session
+./scripts/demo.sh --context --message --no-session
 ```
 
 | Fixture               | Part label                             | Preview                                                                                |
@@ -226,7 +243,7 @@ All custom messages and request-only edits share the `messages (N)` row under
 ## Automatic payload-change demo
 
 ```sh
-./scripts/demo-injections.sh --payload --no-session
+./scripts/demo.sh --payload --no-session
 ```
 
 Send an ordinary prompt, then open `/context injections`. The group produces
@@ -256,7 +273,7 @@ still appear as payload changes.
 ## Optional codemode hidden-tools demo
 
 ```sh
-./scripts/demo-injections.sh --codemode-only --no-session
+./scripts/demo.sh --codemode-only --no-session
 ```
 
 The launcher loads codemode with `-e builtin:codemode`. Pi loads explicit

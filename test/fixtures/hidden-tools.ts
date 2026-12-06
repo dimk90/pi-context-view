@@ -1,6 +1,6 @@
 /**
  * Test fixture: use Pi's real codemode tool in `only` mode without changing
- * settings; `demo-injections.sh --codemode-only` loads the built-in instead.
+ * settings; `demo.sh --codemode-only` loads the built-in instead.
  * Other active tools stay callable through scripts, but their declarations are
  * hidden from the model in either extension load order.
  */

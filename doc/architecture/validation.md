@@ -35,10 +35,10 @@ as the client reuses it.
 After hooks run in registration order, so register a hook that stops a session
 or awaits a child's exit before the hook that removes the directory it uses.
 
-`scripts/demo-injections.sh` and `scripts/demo-injections/` are for demos only:
+`scripts/demo.sh` and `scripts/demo/` are for demos only:
 `pnpm test` does not run them, and `pnpm check` only typechecks them. Check
 demo changes by running the launcher, as
-[demo-injections.md](../../scripts/demo-injections.md) describes.
+[demo.md](../../scripts/demo.md) describes.
 Probe cases that open a view need TUI
 mode: run them in a real PTY as the `pi-extension` skill describes.
 
