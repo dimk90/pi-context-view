@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+* `[usage]` Color the header usage like Pi's footer: warning above 70%, error above 90%.
+
 ### Fixed
 * `[usage]` Fit content above the context window into the map and show it as Overflow.
 * `[views]` Accept `q`, `j`/`k`, `/`, and `n`/`N` sent as Kitty or `modifyOtherKeys` sequences.

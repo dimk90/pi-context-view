@@ -642,6 +642,8 @@ test("UsageView shows content above the context window as an Overflow row and ti
 	const lines = view.render(80);
 	const plain = lines.map(stripSgr);
 
+	assert.ok(lines[2]?.includes(theme.fg("error", "45k/20k (225%)")), "the header turns error like Pi's footer");
+
 	const freeLine = plain.findIndex((line) => line.includes("⛶ Free Space"));
 	assert.match(plain[freeLine] ?? "", /⛶ Free Space \.{2,}\s+0\s+0%$/);
 	assert.match(plain[freeLine + 1] ?? "", /■ Overflow \.{2,}\s+23\.8k\s+119%$/);
@@ -673,6 +675,20 @@ test("UsageView shows content above the context window as an Overflow row and ti
 	view.handleInput("p");
 	const contentPlain = view.render(80).map(stripSgr);
 	assert.ok(contentPlain.some((line) => /■ Overflow \.{2,}\s+23\.8k$/.test(line)));
+});
+
+test("UsageView colors the usage summary with Pi footer's thresholds", () => {
+	const theme = createTheme();
+	/** Header line for Pi-reported usage of a 100k window. */
+	const header = (tokens: number | undefined) => createView(theme, {
+		usage: { ...usage(), reported: { tokens, contextWindow: 100_000, percent: tokens && tokens / 1_000 } },
+	}, () => {}, () => 40).render(80)[2] ?? "";
+
+	assert.ok(header(70_000).includes(theme.fg("text", "70k/100k (70%)")));
+	assert.ok(header(71_000).includes(theme.fg("warning", "71k/100k (71%)")));
+	assert.ok(header(91_000).includes(theme.fg("error", "91k/100k (91%)")));
+	// Without reported tokens, the marked estimate of 43.8k decides the color
+	assert.ok(header(undefined).includes(theme.fg("text", "≈43.8k/100k (44%)")));
 });
 
 test("UsageView shows no Overflow row or tint when content fits the window", () => {

@@ -112,6 +112,9 @@ const MAP_KEY_COMPACT_SPARE_ROWS = 2;
 const OVERFLOW_COLOR: ThemeColor = "error";
 const OVERFLOW_BACKGROUND: ThemeBg = "toolErrorBg";
 const OVERFLOW_LABEL = "Overflow";
+/** Usage percentages above which Pi's footer turns error and warning; the header matches them. */
+const USAGE_ERROR_PERCENT = 90;
+const USAGE_WARNING_PERCENT = 70;
 /** Hint-row names of the percentage scales, in toggle order. */
 const PERCENTAGE_SCALE_LABELS = ["Window", "Content"];
 
@@ -787,7 +790,10 @@ export class UsageView {
 		);
 	}
 
-	/** Pi-reported usage/window metadata, with a marked estimate when current usage is unknown. */
+	/**
+	 * Pi-reported usage/window metadata, with a marked estimate when current
+	 * usage is unknown. Colored by usage like Pi's footer.
+	 */
 	private reportedSummary(): string {
 		const reported = this.usage.reported;
 		if (reported === undefined)
@@ -795,16 +801,19 @@ export class UsageView {
 
 		const contextWindow = formatTokens(reported.contextWindow);
 		if (reported.tokens === undefined) {
-			const percent = formatPercent(this.usage.estimatedTokens / reported.contextWindow);
+			const ratio = this.usage.estimatedTokens / reported.contextWindow;
 			return this.theme.fg(
-				"text",
-				`≈${formatTokens(this.usage.estimatedTokens)}/${contextWindow} (${percent})`,
+				usageColor(ratio * 100),
+				`≈${formatTokens(this.usage.estimatedTokens)}/${contextWindow} (${formatPercent(ratio)})`,
 			);
 		}
 
 		const percent = reported.percent === undefined ? "" : ` (${formatPercent(reported.percent / 100)})`;
 
-		return this.theme.fg("text", `${formatTokens(reported.tokens)}/${contextWindow}${percent}`);
+		return this.theme.fg(
+			usageColor(reported.percent ?? 0),
+			`${formatTokens(reported.tokens)}/${contextWindow}${percent}`,
+		);
 	}
 
 	/**
@@ -1729,7 +1738,17 @@ function categoryMarker(icons: IconStyle, categoryId: string, depth: number): st
 	return categoryId === "compacted-data" ? icons.compacted : icons.full;
 }
 
-/** Token estimate carried by category, buffer, or free-space legend rows. */
+/** Summary color for a usage percentage, with Pi footer's thresholds. */
+function usageColor(percent: number): ThemeColor {
+	if (percent > USAGE_ERROR_PERCENT)
+		return "error";
+	if (percent > USAGE_WARNING_PERCENT)
+		return "warning";
+
+	return "text";
+}
+
+/** Token estimate carried by category, buffer, free-space, or overflow legend rows. */
 function legendTokens(row: LegendRow): number {
 	return row.type === "category" ? row.category.tokens : row.tokens;
 }

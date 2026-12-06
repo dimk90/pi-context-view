@@ -9,7 +9,8 @@ how the latest request's changes apply to the current branch.
 
 Keep the usage summary prominent. Distinguish pi-reported usage from category
 estimates rather than making them appear to reconcile exactly. Preserve an
-indication when the total is estimated or unavailable.
+indication when the total is estimated or unavailable. Color the summary like
+pi's footer: warning above 70% of the window, error above 90%.
 
 Model identity is secondary to the summary and active map scale. Narrow layouts
 may omit it or stack metadata rather than abbreviating it ambiguously. Show
