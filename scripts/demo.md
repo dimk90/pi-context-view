@@ -134,7 +134,9 @@ pi -e . -e ./scripts/demo/small-window-provider.ts --model small-window/tiny \
 ```
 
 Expected result: Pi's footer and the `/context` header show about 254% of the
-50k window.
+50k window. The usage map covers all estimated content, tints the cells past the
+window with the error background, and an Overflow row of about 74.4k (149%)
+follows Free Space.
 
 ## Combined overview
 

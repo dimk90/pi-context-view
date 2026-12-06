@@ -191,18 +191,40 @@ test("buildUsageMap omits buffer cells when auto-compaction is disabled", () => 
 	assert.ok(map.cells.every((cell) => cell.fill !== "buffer"));
 });
 
-test("buildUsageMap clamps over-capacity usage and rejects unusable dimensions", () => {
-	const full = buildUsageMap(
-		usage([{ id: "messages", label: "Messages", tokens: 150 }], {
-			tokens: 150,
-			contextWindow: 100,
-			percent: 150,
-		}),
-		5,
-		2,
+test("buildUsageMap widens the scale to overflowing content and marks the cells past the window", () => {
+	const overflowing = usage(
+		[
+			{ id: "first", label: "First", tokens: 60 },
+			{ id: "second", label: "Second", tokens: 90 },
+		],
+		{ tokens: 150, contextWindow: 100, percent: 150 },
+		20,
 	);
-	assert.ok(full !== undefined);
-	assert.ok(full.cells.every((cell) => cell.fill === "full"));
+	const map = buildUsageMap(overflowing, 5, 2);
+	assert.ok(map !== undefined);
+	assert.equal(map.columns, 5, "overflow keeps the configured shape");
+	assert.equal(map.rows, 2);
+	assert.equal(map.blockTokens, 15, "one cell covers the estimate's share, not the window's");
+	// The window ends at 100 / 15 ≈ 6.67 cells: cell 6 lies mostly inside it
+	assert.deepEqual(map.cells, [
+		{ categoryId: "first", fill: "full" },
+		{ categoryId: "first", fill: "full" },
+		{ categoryId: "first", fill: "full" },
+		{ categoryId: "first", fill: "full" },
+		{ categoryId: "second", fill: "full" },
+		{ categoryId: "second", fill: "full" },
+		{ categoryId: "second", fill: "full" },
+		{ categoryId: "second", fill: "full", overflow: true },
+		{ categoryId: "second", fill: "full", overflow: true },
+		{ categoryId: "second", fill: "full", overflow: true },
+	]);
+
+	// Fit never narrows an overflowing map below the estimate
+	const fit = buildUsageMap(overflowing, 5, 2, 50);
+	assert.deepEqual(fit, map);
+});
+
+test("buildUsageMap rejects unusable dimensions", () => {
 	assert.equal(buildUsageMap(usage([], undefined), 5, 2), undefined);
 	assert.equal(buildUsageMap(usage([], { contextWindow: 100 }), 0, 2), undefined);
 	assert.equal(buildUsageMap(usage([], { contextWindow: 100 }), 5, 2, Number.NaN), undefined);

@@ -630,6 +630,59 @@ test("UsageView shows a non-selectable Auto-Compact Buffer row before Free Space
 	assert.ok(!ending.some((line) => /→ [⛝⛶]/.test(line)));
 });
 
+test("UsageView shows content above the context window as an Overflow row and tinted map cells", () => {
+	// 43.8k estimated tokens in a 20k window: 23.8k overflow, 119% of the window
+	const overflowUsage: ContextUsageSnapshot = {
+		...usage(),
+		reported: { tokens: 45_000, contextWindow: 20_000, percent: 225 },
+		autoCompactReserveTokens: 16_384,
+	};
+	const theme = createTheme();
+	const view = createView(theme, { usage: overflowUsage }, () => {}, () => 100);
+	const lines = view.render(80);
+	const plain = lines.map(stripSgr);
+
+	const freeLine = plain.findIndex((line) => line.includes("⛶ Free Space"));
+	assert.match(plain[freeLine] ?? "", /⛶ Free Space \.{2,}\s+0\s+0%$/);
+	assert.match(plain[freeLine + 1] ?? "", /■ Overflow \.{2,}\s+23\.8k\s+119%$/);
+	// The marker repeats the map tint, and the label uses the state color
+	assert.ok(lines[freeLine + 1]?.includes(theme.bg("toolErrorBg", theme.fg("text", "■"))));
+	assert.ok(lines[freeLine + 1]?.includes(theme.fg("error", "Overflow")));
+	assert.ok(!plain.some((line) => line.includes("Auto-Compact Buffer")), "no reserve is left");
+
+	// End stops on the last category; capacity rows are never selected
+	view.handleInput("\u001b[4~");
+	assert.ok(!view.render(80).map(stripSgr).some((line) => /→ (⛶|■ Overflow)/.test(line)));
+
+	// The map keeps its shape, covers the whole estimate, and offers no zoom
+	assert.ok(plain.some((line) => line.endsWith(`⛶ - Block Size: ${formatTokens(Math.round(43_800 / 256))} (0.4%)`)));
+	assert.ok(!plain.some((line) => line.includes("Zoom")));
+
+	// The window ends at 20k / 43.8k × 256 ≈ 116.9 cells: rows 0–6 fit, row 7 starts tinting at column 5
+	const mapLines = lines.filter((line) => /^[■◧▦⛝⛶]( [■◧▦⛝⛶]){15}/.test(stripSgr(line)));
+	assert.equal(mapLines.length, 16);
+	const tint = theme.getBgAnsi("toolErrorBg");
+	assert.ok(mapLines.slice(0, 7).every((line) => !line.includes(tint)));
+	assert.ok(mapLines.slice(7).every((line) => line.includes(tint)));
+	// Tinted cells keep their category color
+	const outputColor = DEFAULT_CATEGORY_COLORS.get("tool-output");
+	assert.ok(outputColor !== undefined);
+	assert.ok(mapLines.some((line) => line.includes(theme.bg("toolErrorBg", colorize(theme, outputColor, "■")))));
+
+	// Content scale hides the overflow share like other capacity percentages
+	view.handleInput("p");
+	const contentPlain = view.render(80).map(stripSgr);
+	assert.ok(contentPlain.some((line) => /■ Overflow \.{2,}\s+23\.8k$/.test(line)));
+});
+
+test("UsageView shows no Overflow row or tint when content fits the window", () => {
+	const theme = createTheme();
+	const lines = createView(theme, { usage: usage() }, () => {}, () => 100).render(80);
+
+	assert.ok(!lines.some((line) => stripSgr(line).includes("Overflow")));
+	assert.ok(!lines.some((line) => line.includes(theme.getBgAnsi("toolErrorBg"))));
+});
+
 test("UsageView hides the Auto-Compact Buffer when no reserve is provided", () => {
 	const view = createView(createTheme(), { usage: usage() }, () => {}, () => 34);
 	const plain = view.render(80).map(stripSgr);

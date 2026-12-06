@@ -91,7 +91,7 @@ The map is a request, not a guarantee: every frame renders the largest
 configured size that still fits, dropping columns before the legend becomes
 narrower than 32 columns and rows before the map outgrows the terminal height.
 A clamped map is rebuilt at the smaller size, so it still maps the whole context
-window.
+window, or all estimated content when it overflows the window.
 
 
 ## Icon Styles

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+* `[usage]` Fit content above the context window into the map and show it as Overflow.
 * `[views]` Accept `q`, `j`/`k`, `/`, and `n`/`N` sent as Kitty or `modifyOtherKeys` sequences.
 
 ---
