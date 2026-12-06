@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+* `[views]` Accept `q`, `j`/`k`, `/`, and `n`/`N` sent as Kitty or `modifyOtherKeys` sequences.
+
+---
+
 ## [0.9.0] - 27.11.2026
 
 Adds selectable usage map icon styles and a cleaner, more aligned look for both views,

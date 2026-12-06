@@ -676,6 +676,19 @@ test("UsageView falls back to estimated post-compaction usage and closes on Esca
 	assert.equal(closed, true);
 });
 
+test("UsageView closes on q sent as CSI-u or modifyOtherKeys sequences", () => {
+	for (const q of ["\u001b[113u", "\u001b[27;1;113~"]) {
+		let closed = false;
+		const view = createView(createTheme(), { usage: usage() }, () => {
+			closed = true;
+		}, () => 24);
+
+		view.render(80);
+		view.handleInput(q);
+		assert.equal(closed, true, JSON.stringify(q));
+	}
+});
+
 test("UsageView expands only direct Tool Output children and scrolls long tool lists", () => {
 	const tools = Array.from({ length: 15 }, (_, index) => ({
 		id: `tool-result:tool_${index + 1}`,
@@ -903,7 +916,10 @@ test("UsageView scrolls a single Tool Output child and restores its category sel
 	const top = aliases.render(80);
 	assert.deepEqual(arrows.render(80), top);
 
-	const keyAliases = [["\u001b[B", "j"], ["\u001b[A", "k"], ["\u001b[6~", "\u0004"], ["\u001b[5~", "\u0015"]];
+	const keyAliases = [
+		["\u001b[B", "j"], ["\u001b[A", "k"], ["\u001b[B", "\u001b[106u"], ["\u001b[A", "\u001b[27;1;107~"],
+		["\u001b[6~", "\u0004"], ["\u001b[5~", "\u0015"],
+	];
 	for (const [key, alias] of keyAliases) {
 		arrows.handleInput(key);
 		aliases.handleInput(alias);

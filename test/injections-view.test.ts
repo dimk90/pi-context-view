@@ -2219,6 +2219,31 @@ test("InjectionsView filters rows by name, keeps ancestors, and Escape steps bac
 	assert.equal(closed, true);
 });
 
+test("InjectionsView reads j, k, /, and q sent as CSI-u or modifyOtherKeys sequences", () => {
+	const encodings = [
+		(key: string) => `\u001b[${key.codePointAt(0)}u`,
+		(key: string) => `\u001b[27;1;${key.codePointAt(0)}~`,
+	];
+	for (const encode of encodings) {
+		let closed = false;
+		const plain = new InjectionsView(createTheme(), { snapshot: searchSnapshot() }, () => {}, () => 30);
+		const encoded = new InjectionsView(createTheme(), { snapshot: searchSnapshot() }, () => {
+			closed = true;
+		}, () => 30);
+
+		for (const key of ["j", "j", "k", "/"]) {
+			const before = encoded.render(80);
+			plain.handleInput(key);
+			encoded.handleInput(encode(key));
+			assert.notDeepEqual(encoded.render(80), before, `${key} changes the view`);
+			assert.deepEqual(encoded.render(80), plain.render(80));
+		}
+		encoded.handleInput("\u001b");
+		encoded.handleInput(encode("q"));
+		assert.equal(closed, true);
+	}
+});
+
 test("InjectionsView shows an empty filter result and Escape while typing drops the query", () => {
 	const view = new InjectionsView(createTheme(), { snapshot: searchSnapshot() }, () => {}, () => 30);
 	view.handleInput("/");

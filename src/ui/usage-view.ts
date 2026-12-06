@@ -336,7 +336,7 @@ export class UsageView {
 				this.handleContentInput(data);
 			return;
 		}
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			this.dispose();
 			this.done(undefined);
 			return;
@@ -978,7 +978,7 @@ export class UsageView {
 	/** `/` opens the search prompt and `n`/`N` step through matches; false for any other key. */
 	private handleSearchKey(data: string, anchorRow: number): boolean {
 		const matchStep = matchStepDirection(data);
-		if (data === SEARCH_KEY) {
+		if (matchesKey(data, SEARCH_KEY)) {
 			this.search.edit(anchorRow);
 		} else if (matchStep !== undefined) {
 			this.search.step(matchStep);
@@ -992,7 +992,7 @@ export class UsageView {
 
 	/** Block navigation, block opening, and return-to-list keys. */
 	private handlePreviewInput(data: string): void {
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			this.closePreview();
 			return;
 		}
@@ -1033,7 +1033,7 @@ export class UsageView {
 
 	/** Scroll full content and return to its category or originating block stream. */
 	private handleContentInput(data: string): void {
-		if (matchesKey(data, Key.escape) || data === "q") {
+		if (matchesKey(data, Key.escape) || matchesKey(data, "q")) {
 			if (this.openBlockIndex === undefined)
 				this.closePreview();
 			else
