@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.9.1] - 06.12.2026
 
 ### Changed
 * `[usage]` Color the header usage like Pi's footer: warning above 70%, error above 90%.
