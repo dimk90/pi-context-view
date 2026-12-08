@@ -31,17 +31,25 @@ export type CreateOverlayView = (
 ) => OverlayView;
 
 /**
+ * Called with the host's theme from the factory's synchronous part, before the
+ * view is built: where a host such as Pi Web can claim the request for a card.
+ */
+export type OnOverlayOpen = (theme: Theme) => void;
+
+/**
  * Show a view as a fullscreen overlay until it closes. Resolves `false` when the
  * host never called the factory: Pi's RPC mode returns from `custom()` without a view.
  */
 export async function showOverlayView(
 	context: ExtensionCommandContext,
 	createView: CreateOverlayView,
+	onOpen?: OnOverlayOpen,
 ): Promise<boolean> {
 	let opened = false;
 	await context.ui.custom<void>(
 		(tui, theme, _keybindings, done) => {
 			opened = true;
+			onOpen?.(theme);
 			const view = createView(theme, done, () => tui.terminal.rows, {
 				refresh: () => tui.requestRender(),
 			});

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New
+* `[views]` Draw both views in Pi Web as a card with the browser's own controls.
+
+---
+
 ## [0.9.1] - 06.12.2026
 
 ### Changed

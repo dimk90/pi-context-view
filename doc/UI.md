@@ -2,7 +2,8 @@
 
 Canonical design decisions for `pi-context-view`, not a transcript of its current
 screens. Usage and Injections are separate fullscreen TUI overlays, with no tab
-state. `/context config` opens no overlay and remains available in every mode.
+state; Pi Web draws them as its own [card](#pi-web-card). `/context config`
+opens no overlay and remains available in every mode.
 
 | Document                             | Covers                                                                |
 | ------------------------------------ | --------------------------------------------------------------------- |
@@ -153,3 +154,22 @@ compact frame, but must not imply that unavailable information is complete.
 Rendering caches must account for dimensions, theme changes, and view-local
 state. [Validation](architecture/validation.md#ui-checks) owns the test coverage
 and opt-in terminal checks.
+
+## Pi Web card
+
+In Pi Web, either view opens as a card drawn with the page's own controls
+([architecture](ARCHITECTURE.md#hosts-and-run-modes)). It keeps the view's
+levels and meanings rather than inventing a web layout of its own:
+
+- The same levels: the overview, then a category's block stream or an item's
+  preview, then an entry's full content. A click or Enter opens; Escape and
+  Back return one level with the opened row selected, then close the card.
+- Styled preview text is the TUI's own, rendered by the same helpers, so
+  annotations, diffs, and markers mean the same. Common theme tokens take the
+  page's theme colors; others keep the color the TUI paints them with, as do
+  category colors.
+- Long content is paged rather than capped, so all of it stays reachable.
+- The Usage map keeps Window/Fit and Window/Content as view-local toggles
+  (`Z`, `P`). Icon styles are terminal glyphs and stay in the TUI.
+- Search, filter, and `c` copy are not part of the card; the page's own text
+  selection serves for copying.

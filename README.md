@@ -24,6 +24,9 @@ injected by other extensions.
 - **Context injections** - explore the hidden parts of the context: the
   system prompt, tool definitions, and extension injections.
 
+- **Pi Web** - in [Pi Web](https://github.com/agegr/pi-web), both views open as
+  a card drawn with the browser's own controls.
+
 ## Commands
 
 - `/context` - shorthand for `/context usage`.
