@@ -403,7 +403,7 @@ export default function contextCard(initial) {
 				node.appendChild(more);
 				node.tabIndex = -1;
 				node.addEventListener("click", () => send({ type: "entry", index: block.index }));
-				rows.push({ node, open: () => send({ type: "entry", index: block.index }) });
+				rows.push({ node, index: block.index, open: () => send({ type: "entry", index: block.index }) });
 			}
 			blocks.appendChild(node);
 		}
@@ -533,7 +533,7 @@ export default function contextCard(initial) {
 			// Back from a preview selects the row it came from, as the TUI does; the extension
 			// names it, so this holds after a reload too
 			selected = 0;
-			if (p.level === "overview" && typeof p.selected === "number") restore = p.selected;
+			if (typeof p.selected === "number") restore = p.selected;
 			selectedView = view;
 			mapScale = Math.min(mapScale, p.map ? p.map.scales.length - 1 : 0);
 		}

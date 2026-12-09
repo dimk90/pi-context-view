@@ -291,6 +291,38 @@ test("usage props carry the legend and map, and raw content only once an entry i
 	assert.match(JSON.stringify(stream), new RegExp(SECRET));
 });
 
+test("back from an entry returns to the stream page that holds it, with that entry selected", () => {
+	const card = new UsageWebCard(usageInput(), createTheme());
+	card.onMessage({ type: "open", row: 1 });
+	const first = card.props() as Props & { start: number; end: number };
+	assert.ok(first.end > 1, "both entries fit one page");
+	card.onMessage({ type: "entry", index: 1 });
+	card.onMessage({ type: "back" });
+	const back = card.props() as Props & { start: number; end: number };
+	assert.deepEqual([back.start, back.end, back.selected], [first.start, first.end, 1]);
+
+	card.onMessage({ type: "page", start: 0 });
+	assert.equal((card.props() as Props).selected, undefined, "paging drops the selection it came back with");
+});
+
+test("back from an entry on a later stream page returns to that page", () => {
+	const input = usageInput();
+	const text = Array.from({ length: 12 }, () => "y".repeat(900)).join("\n");
+	const entries = Array.from({ length: 12 }, (_, index) => ({ timestamp: index, breadcrumb: ["user"], tokens: 500, text }));
+	const categories = input.usage.categories.map((category, index) => index === 1 ? { ...category, entries } : category);
+	const card = new UsageWebCard({ ...input, usage: { ...input.usage, categories } }, createTheme());
+	card.onMessage({ type: "open", row: 1 });
+	const first = card.props() as Props & { end: number };
+	assert.ok(first.end < entries.length, "the stream spans several pages");
+	card.onMessage({ type: "page", start: first.end });
+	const second = card.props() as Props & { start: number; end: number };
+
+	card.onMessage({ type: "entry", index: second.end - 1 });
+	card.onMessage({ type: "back" });
+	const back = card.props() as Props & { start: number; end: number };
+	assert.deepEqual([back.start, back.end, back.selected], [second.start, second.end, second.end - 1]);
+});
+
 test("messages that do not fit the open level change nothing", () => {
 	const card = new UsageWebCard(usageInput(), createTheme());
 	const before = JSON.stringify(card.props());

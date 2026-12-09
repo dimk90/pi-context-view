@@ -266,7 +266,8 @@ interface UsageMapScaleProps {
 /** What the Usage card is showing. */
 type UsageLevel =
 	| { readonly type: "overview" }
-	| { readonly type: "category"; readonly row: number; readonly start: number }
+	/** `focus` is the entry the person came back from, selected again. */
+	| { readonly type: "category"; readonly row: number; readonly start: number; readonly focus?: number }
 	| { readonly type: "entry"; readonly row: number; readonly entry: number; readonly start: number };
 
 const FILL_CODES = { full: 0, partial: 1, buffer: 2, free: 3 } as const;
@@ -307,16 +308,7 @@ export class UsageWebCard {
 
 	/** The JSON the card draws now. */
 	public props(): Record<string, unknown> {
-		const usage = this.input.usage;
-		const summary = usageSummary(usage);
-		const base = {
-			view: "usage",
-			style: this.styleTable,
-			title: "Context Usage",
-			model: usage.modelLabel === undefined ? undefined : plain(usage.modelLabel),
-			summary: { text: summary.text, color: summary.color },
-			notices: noticeTexts(this.input.notices),
-		};
+		const base = this.base();
 		const level = this.level;
 		if (level.type === "overview")
 			return { ...base, level: "overview", ...this.overview() };
@@ -328,9 +320,11 @@ export class UsageWebCard {
 			tokens: formatTokens(row?.category.tokens ?? 0),
 			count: entries.length,
 		};
-		const budget = MAX_PROPS_CHARS - JSON.stringify(base).length - 1_000;
-		if (level.type === "category")
-			return { ...base, level: "category", category, ...this.stream(level, entries, budget) };
+		const budget = this.budget(base);
+		if (level.type === "category") {
+			const focus = level.focus === undefined ? {} : { selected: level.focus };
+			return { ...base, level: "category", category, ...focus, ...this.stream(level, entries, budget) };
+		}
 
 		const entry = entries[level.entry];
 		const lines = entry === undefined ? [] : this.entryLines(level, entry);
@@ -355,7 +349,7 @@ export class UsageWebCard {
 		const level = this.level;
 		if (read.type === "back") {
 			this.level = level.type === "entry" && this.entries(level.row).length > 1
-				? { type: "category", row: level.row, start: level.entry }
+				? { type: "category", row: level.row, start: this.pageStart(level.row, level.entry), focus: level.entry }
 				: { type: "overview" };
 			return;
 		}
@@ -382,8 +376,43 @@ export class UsageWebCard {
 			const total = level.type === "category"
 				? this.entries(level.row).length
 				: this.entryLines(level, this.entries(level.row)[level.entry]).length;
-			this.level = { ...level, start: clampStart(start, total) };
+			this.level = level.type === "category"
+				? { type: "category", row: level.row, start: clampStart(start, total) }
+				: { ...level, start: clampStart(start, total) };
 		}
+	}
+
+	/** The fields every level shares: title, model, summary, and notices. */
+	private base(): Record<string, unknown> {
+		const usage = this.input.usage;
+		const summary = usageSummary(usage);
+		return {
+			view: "usage",
+			style: this.styleTable,
+			title: "Context Usage",
+			model: usage.modelLabel === undefined ? undefined : plain(usage.modelLabel),
+			summary: { text: summary.text, color: summary.color },
+			notices: noticeTexts(this.input.notices),
+		};
+	}
+
+	/** JSON characters left for a level's content next to `base`. */
+	private budget(base: Record<string, unknown>): number {
+		return MAX_PROPS_CHARS - JSON.stringify(base).length - 1_000;
+	}
+
+	/** Where the stream page holding `entry` starts, paging from the first entry as the card does. */
+	private pageStart(row: number, entry: number): number {
+		const entries = this.entries(row);
+		const budget = this.budget(this.base());
+		let start = 0;
+		while (start < entries.length) {
+			const end = this.stream({ type: "category", row, start }, entries, budget).end as number;
+			if (entry < end || end <= start)
+				return start;
+			start = end;
+		}
+		return 0;
 	}
 
 	/** Legend, map, and description of the overview. */
