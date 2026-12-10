@@ -167,9 +167,11 @@ probe messages only from later handlers
 Built-ins load as `builtin:<name>` at the positions above and follow the same
 capture rules as third-party extensions. Codemode, tool search, MCP, and
 llama.cpp register no `context`, `context_with_system`, or
-`before_provider_request` handlers. MCP writes its `mcp_servers` prompt section
-through `systemPromptOptions`, so it belongs to the baseline; llama.cpp
-registers a provider. Codemode's hidden declarations reach the views through
+`before_provider_request` handlers. Codemode and MCP write baseline prompt sections through
+`systemPromptOptions.sections`. Since Pi 1.9.0, `codemode` lists the tools
+scripts can call and their namespaces, including connected MCP servers. MCP
+omits namespaces already listed there from its `mcp_servers` section.
+llama.cpp registers a provider. Codemode's hidden declarations reach the views through
 Pi's `hiddenTools` ([hidden tools](capture.md#hidden-tools)).
 
 ## Supported Pi Versions

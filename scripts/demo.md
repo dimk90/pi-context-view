@@ -292,7 +292,8 @@ lost when the temporary directory is removed on exit.
 The silent probe records Pi's hidden tools in both load orders. Injections
 omits their rows and lists their count and names in one description bullet;
 they remain callable through codemode scripts. With the default tool selection,
-`read`, `bash`, `edit`, and `write` are hidden; Usage counts only `codemode`.
+`read`, `bash`, `edit`, and `write` are hidden; Usage counts only `codemode` as a tool declaration.
+On Pi 1.9.0, look under System Prompt → Codemode for the tools scripts can call.
 Tool-selection arguments can change that set.
 
 `--payload` without codemode reports its manual `write` removal as a deleted

@@ -40,8 +40,9 @@ import { collectPromptSources } from "./prompt-additions.ts";
 import { buildUsageSnapshot } from "./replay.ts";
 import { readAutoCompactReserveTokens } from "./settings.ts";
 import { SnapshotStore } from "./snapshot.ts";
-import { showInjectionsView } from "./ui/injections-view.ts";
-import { showUsageView } from "./ui/usage-view.ts";
+import { type InjectionsViewInput, showInjectionsView } from "./ui/injections-view.ts";
+import { showUsageView, type UsageViewInput } from "./ui/usage-view.ts";
+import { InjectionsWebCard, PI_WEB_CLAIM_UI_EVENT, UsageWebCard, type WebCardClaim } from "./ui/web-card.ts";
 import { computeUsage, toReportedUsage } from "./usage.ts";
 
 /**
@@ -56,6 +57,8 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 	const compaction = new CompactionState();
 	const trigger = new ProbeTrigger({ pi, probe, snapshots, compaction });
 	const supported = isSupportedPiVersion(VERSION);
+	// Pi Web draws a claimed view with its card (ui/web-card.ts); other hosts have no listener
+	const claimWebCard = (claim: WebCardClaim) => pi.events.emit(PI_WEB_CLAIM_UI_EVENT, claim);
 
 	/**
 	 * Open Injections on the latest request snapshot, or on the pi-native fallback
@@ -67,7 +70,7 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 		loadedConfig: ConfigLoadResult,
 	): Promise<boolean> {
 		if (latest.type !== "snapshot") {
-			return showInjectionsView(ctx, {
+			return showInjections(ctx, {
 				snapshot: buildFallbackInjectionsSnapshot({
 					systemPrompt: ctx.getSystemPrompt(),
 					options: ctx.getSystemPromptOptions(),
@@ -83,7 +86,7 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 
 		const snapshot = latest.snapshot;
 
-		return showInjectionsView(ctx, {
+		return showInjections(ctx, {
 			snapshot: buildInjectionsSnapshot({
 				snapshot,
 				entries: ctx.sessionManager.getEntries(),
@@ -98,6 +101,11 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 			guard: snapshot.guard,
 			notices: loadedConfig.warnings,
 		});
+	}
+
+	/** Open Injections, offering Pi Web its card. */
+	function showInjections(ctx: ExtensionCommandContext, input: InjectionsViewInput): Promise<boolean> {
+		return showInjectionsView(ctx, input, (theme) => claimWebCard(new InjectionsWebCard(input, theme).claim()));
 	}
 
 	/**
@@ -126,7 +134,7 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 			promptSources: collectPromptSources(pi.getAllTools(), pi.getCommands()),
 		});
 
-		const opened = await showUsageView(ctx, {
+		const input: UsageViewInput = {
 			usage: computeUsage({
 				snapshot: current,
 				messages,
@@ -144,7 +152,8 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 			iconStyles: loadedConfig.config.iconStyles,
 			iconStyleName: loadedConfig.config.iconStyleName,
 			onIconStyleChange: (name) => configStore.selectIconStyle(name),
-		});
+		};
+		const opened = await showUsageView(ctx, input, (theme) => claimWebCard(new UsageWebCard(input, theme).claim()));
 		// One write per view, however many styles the user cycled through
 		reportIconStyleSave(ctx, configStore.flush());
 

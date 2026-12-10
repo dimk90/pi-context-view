@@ -20,6 +20,12 @@ outside this extension.
 The Injections content filter reads the same text to choose visible rows. Its
 copy lives only as long as the view, and rows never show the matching text.
 
+Pi Web's card follows the same rule. Its props carry raw content only for
+what the person opened in it, as Enter opens a preview: the overview levels
+carry labels, estimates, markers, and status, never entry or item text. Props
+are rebuilt on each render from the open view's state and go to Pi Web's page
+in this process, which keeps them in memory only to draw the open card.
+
 Capture message content, not the whole message object:
 
 - System previews contain plain `content` followed by non-deleted section text,

@@ -52,8 +52,8 @@ where they differ.
 ## Hosts and Run Modes
 
 The views are not limited to Pi's TUI. They open in any host that renders
-`ctx.ui.custom()` components, such as Pi Web, which runs Pi in-process and
-reports the `rpc` run mode. `ctx.mode` therefore never decides; two checks do:
+`ctx.ui.custom()` components, such as Pi Web, which runs Pi in-process.
+`ctx.mode` therefore never decides; two checks do:
 
 - **`ctx.hasUI`.** Without a UI, capture skips every request and the command
   refuses both views at once.
@@ -64,11 +64,27 @@ reports the `rpc` run mode. `ctx.mode` therefore never decides; two checks do:
 | Host                                     | `ctx.mode`      | `ctx.hasUI` | `ctx.ui.custom()`                   | Capture | Views                     |
 | ---------------------------------------- | --------------- | ----------- | ----------------------------------- | ------- | ------------------------- |
 | Pi's TUI                                 | `tui`           | true        | Calls the factory                   | Runs    | Open                      |
-| A host that renders components (Pi Web)  | `rpc`           | true        | Calls the factory                   | Runs    | Open                      |
+| Pi Web                                   | `tui`           | true        | Calls the factory                   | Runs    | Open as Pi Web's card     |
+| Another host that renders components     | any             | true        | Calls the factory                   | Runs    | Open                      |
 | Pi's `--mode rpc`                        | `rpc`           | true        | Returns without calling the factory | Runs    | Refused after the call    |
 | `--mode json`, `--print`                 | `json`, `print` | false       | Not called                          | Skips   | Refused at once           |
 
 `/context config` needs no UI and works in every run mode.
+
+**Pi Web's card.** The factory of either view emits Pi Web's
+`pi-web/v1/claim-ui` claim on `pi.events` before it builds the view
+([web-card.ts](../src/ui/web-card.ts)). Pi Web then draws the open view with
+`web/context-card.js`, a browser module in its sandboxed frame, instead of the
+component's lines; the pi CLI and RPC hosts have no listener, so nothing
+changes there. The claim's placement is `float`: a view is a snapshot the
+person reads and closes, so it takes the panel's place, as the overlay does.
+The extension keeps each card's state and answers its messages (open, page,
+back) with new props, read on each render and kept under Pi Web's 64 KiB limit
+by paging. The view's component is still built and stays the fallback: a card
+that fails to load hands the request back to its lines.
+[UI.md](UI.md#pi-web-card) owns the card's presentation;
+[privacy.md](architecture/privacy.md#raw-text-and-message-previews) what its
+props may carry.
 
 Limits outside Pi's TUI:
 
@@ -77,7 +93,8 @@ Limits outside Pi's TUI:
   [silent probe](architecture/probe.md) before the refusal. The probe still
   makes no provider request.
 - **Mouse.** Wheel scrolling works only when the host forwards mouse events to
-  the component; Pi Web does not, so its views use the keyboard only.
+  the component. Pi Web forwards none to the lines, which use the keyboard
+  only; its card takes the mouse.
 - **Terminal size.** Views read the height from the host's `tui.terminal.rows`
   and the width from `render()`; a `100%` overlay gets whatever the host gives.
 - **Copy.** `c` runs Pi's `copyToClipboard()` in the Pi process, so it writes
@@ -173,6 +190,8 @@ flowchart TD
 | `src/model-identity.ts`      | Same-model check of Pi's thinking replay; resolve the next request's model for Usage.                         |
 | `src/text.ts`                | Sanitize dynamic text before terminal display.                                                                |
 | `src/ui/`                    | Handle navigation, layout, previews, and fullscreen rendering.                                                |
+| `src/ui/web-card.ts`         | Pi Web's claim for either view, and the props and messages of its card.                                       |
+| `web/context-card.js`        | Pi Web's card: a self-contained browser module drawing those props; shipped, never imported.                  |
 | `test/harness/`              | Mock provider, settings stub, and command runner for tests; see [validation.md](architecture/validation.md).  |
 | `test/fixtures/`             | Independent regular-test extensions that change requests at each lifecycle point, for both load orders.       |
 | `scripts/demo/`              | Demo fixtures and `--mock` runner for `scripts/demo.sh`; not run by `pnpm test`.                               |

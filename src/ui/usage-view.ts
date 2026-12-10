@@ -59,7 +59,7 @@ import {
 } from "./layout.ts";
 import { forcedMarker } from "./markers.ts";
 import { descriptionNoteLines, emptyPreviewNote, probingDisabledNote, thinkingNote, usageNote } from "./notes.ts";
-import { showOverlayView } from "./overlay.ts";
+import { type OnOverlayOpen, showOverlayView } from "./overlay.ts";
 import {
 	isSearchNavigationKey,
 	matchStepDirection,
@@ -143,7 +143,7 @@ type UsageMapScale = "window" | "fit";
 type PercentageScale = "window" | "content";
 
 /** A selectable category row; Tool Output children sit at depth 1 under their root. */
-interface CategoryLegendRow {
+export interface CategoryLegendRow {
 	readonly type: "category";
 	readonly category: UsageCategory;
 	readonly depth: number;
@@ -236,9 +236,13 @@ interface ContentSearchLines {
  * Open the Usage view as a fullscreen overlay. Resolves `false` when the host
  * never called the factory: Pi's RPC mode returns from `custom()` without a view.
  */
-export function showUsageView(context: ExtensionCommandContext, input: UsageViewInput): Promise<boolean> {
+export function showUsageView(
+	context: ExtensionCommandContext,
+	input: UsageViewInput,
+	onOpen?: OnOverlayOpen,
+): Promise<boolean> {
 	return showOverlayView(context, (theme, done, getTerminalRows, actions) =>
-		new UsageView(theme, input, done, getTerminalRows, actions));
+		new UsageView(theme, input, done, getTerminalRows, actions), onOpen);
 }
 
 /** Exported for direct render/input tests; use showUsageView from pi code. */
@@ -795,25 +799,9 @@ export class UsageView {
 	 * usage is unknown. Colored by usage like Pi's footer.
 	 */
 	private reportedSummary(): string {
-		const reported = this.usage.reported;
-		if (reported === undefined)
-			return this.theme.fg("muted", "Context usage unavailable.");
+		const summary = usageSummary(this.usage);
 
-		const contextWindow = formatTokens(reported.contextWindow);
-		if (reported.tokens === undefined) {
-			const ratio = this.usage.estimatedTokens / reported.contextWindow;
-			return this.theme.fg(
-				usageColor(ratio * 100),
-				`≈${formatTokens(this.usage.estimatedTokens)}/${contextWindow} (${formatPercent(ratio)})`,
-			);
-		}
-
-		const percent = reported.percent === undefined ? "" : ` (${formatPercent(reported.percent / 100)})`;
-
-		return this.theme.fg(
-			usageColor(reported.percent ?? 0),
-			`${formatTokens(reported.tokens)}/${contextWindow}${percent}`,
-		);
+		return this.theme.fg(summary.color, summary.text);
 	}
 
 	/**
@@ -839,30 +827,17 @@ export class UsageView {
 
 	/** Estimated tokens above the context window; zero when the content fits or without a context window. */
 	private overflowTokens(): number {
-		const contextWindow = this.usage.reported?.contextWindow;
-		if (contextWindow === undefined || contextWindow <= 0)
-			return 0;
-
-		return Math.max(0, this.usage.estimatedTokens - contextWindow);
+		return overflowTokens(this.usage);
 	}
 
 	/** Tokens auto-compaction keeps unoccupied; zero when disabled or without a context window. */
 	private bufferTokens(): number {
-		const contextWindow = this.usage.reported?.contextWindow;
-		const reserve = this.usage.autoCompactReserveTokens;
-		if (contextWindow === undefined || contextWindow <= 0 || reserve === undefined)
-			return 0;
-
-		return Math.min(reserve, Math.max(0, contextWindow - this.usage.estimatedTokens));
+		return bufferTokens(this.usage);
 	}
 
 	/** Estimated remaining space before the buffer, or undefined without a usable context window. */
 	private freeSpaceTokens(): number | undefined {
-		const contextWindow = this.usage.reported?.contextWindow;
-		if (contextWindow === undefined || contextWindow <= 0)
-			return undefined;
-
-		return Math.max(0, contextWindow - this.usage.estimatedTokens - this.bufferTokens());
+		return freeSpaceTokens(this.usage);
 	}
 
 	/** Earliest shared token column plus the width needed to align percentages. */
@@ -1538,32 +1513,7 @@ export class UsageView {
 
 	/** Bracketed entry header: dim datetime, breadcrumbs, visible tokens, and optional invisible reasoning. */
 	private entryHeader(entry: UsagePreviewEntry): string {
-		const theme = this.theme;
-		const cells: string[] = [];
-		if (entry.timestamp !== undefined) {
-			cells.push(theme.fg("dim", `[${formatEntryTimestamp(entry.timestamp)}]`));
-		}
-		entry.breadcrumb.forEach((cell, index) => {
-			// The leading cell names the producer and heads the whole block, so it is bold
-			const lead = index === 0;
-			const color: ThemeColor = lead ? "mdHeading" : "muted";
-			const name = normalizeInlineText(cell);
-			cells.push(
-				`${theme.fg("dim", "[")}${theme.fg(color, lead ? theme.bold(name) : name)}${theme.fg("dim", "]")}`,
-			);
-		});
-		cells.push(theme.fg("dim", formatTokens(entry.visibleTokens ?? entry.tokens)));
-		if (entry.invisibleReasoning !== undefined) {
-			const { tokens, basis, encoded } = entry.invisibleReasoning;
-			const marker = basis === "provider-reported" ? "≈" : "~";
-			const label = encoded ? "Encoded" : "Reasoning";
-			const total = (entry.visibleTokens ?? entry.tokens) + tokens;
-			cells.push(
-				theme.fg("dim", `+ ${label} ${marker}${formatTokens(tokens)} (${marker}${formatTokens(total)})`),
-			);
-		}
-
-		return cells.join(" ");
+		return usageEntryHeader(this.theme, entry);
 	}
 
 	/** The legend collapses around uncapped content geometry; reasoning notation keeps its existing fixed footer. */
@@ -1597,47 +1547,7 @@ export class UsageView {
 
 	/** Complete content lines under the entry header: labeled tool parts, or the whole raw entry. */
 	private entryContentLines(entry: UsagePreviewEntry, wrapWidth: number, compactSkills: boolean): string[] {
-		return previewBodyLines(
-			this.theme,
-			entry,
-			wrapWidth,
-			(text, jsonSpan) => this.wrappedEntryLines(expandJsonSpan(text, jsonSpan), wrapWidth, compactSkills),
-			entry.breadcrumb.at(-1),
-		);
-	}
-
-	/** Sanitized, wrapped lines of one text run, indented under the entry header. */
-	private wrappedEntryLines(text: string, wrapWidth: number, compactSkills: boolean): string[] {
-		const lines: string[] = [];
-		for (const paragraph of this.entryPreviewText(text, compactSkills).split("\n")) {
-			const wrapped = wrapTextWithAnsi(paragraph, wrapWidth);
-			const paragraphLines = wrapped.length === 0 ? [""] : wrapped;
-			for (const line of paragraphLines)
-				lines.push(line === "" ? "" : `${BODY_INDENT}${line}`);
-		}
-
-		return lines;
-	}
-
-	/** Sanitize raw entry text and replace complete attached skills with pi-colored badges. */
-	private entryPreviewText(text: string, compactSkills: boolean): string {
-		const sanitized = normalizePreviewText(text);
-		if (!compactSkills)
-			return sanitized;
-
-		return splitSkillPreview(sanitized)
-			.map((segment) => segment.type === "text" ? segment.text : this.skillBadge(segment.name))
-			.join("");
-	}
-
-	/** Render the same collapsed skill label/name colors used by pi's transcript component. */
-	private skillBadge(name: string): string {
-		const label = this.theme.fg("customMessageLabel", this.theme.bold("[skill]"));
-		const safeName = normalizeInlineText(name);
-		if (safeName === "")
-			return label;
-
-		return `${label} ${this.theme.fg("customMessageText", safeName)}`;
+		return usageEntryLines(this.theme, entry, wrapWidth, compactSkills);
 	}
 
 	/** Truncate one rendered line to the supplied width. */
@@ -1653,8 +1563,139 @@ export class UsageView {
 	}
 }
 
+/** The header's usage summary and its color: pi-reported usage, or the estimate when pi reports no tokens. */
+export function usageSummary(usage: ContextUsageSnapshot): { readonly text: string; readonly color: ThemeColor } {
+	const reported = usage.reported;
+	if (reported === undefined)
+		return { text: "Context usage unavailable.", color: "muted" };
+
+	const contextWindow = formatTokens(reported.contextWindow);
+	if (reported.tokens === undefined) {
+		const ratio = usage.estimatedTokens / reported.contextWindow;
+		return {
+			text: `≈${formatTokens(usage.estimatedTokens)}/${contextWindow} (${formatPercent(ratio)})`,
+			color: usageColor(ratio * 100),
+		};
+	}
+
+	const percent = reported.percent === undefined ? "" : ` (${formatPercent(reported.percent / 100)})`;
+
+	return { text: `${formatTokens(reported.tokens)}/${contextWindow}${percent}`, color: usageColor(reported.percent ?? 0) };
+}
+
+/** Estimated tokens above the context window; zero when the content fits or without a context window. */
+export function overflowTokens(usage: ContextUsageSnapshot): number {
+	const contextWindow = usage.reported?.contextWindow;
+	if (contextWindow === undefined || contextWindow <= 0)
+		return 0;
+
+	return Math.max(0, usage.estimatedTokens - contextWindow);
+}
+
+/** Tokens auto-compaction keeps unoccupied; zero when disabled or without a context window. */
+export function bufferTokens(usage: ContextUsageSnapshot): number {
+	const contextWindow = usage.reported?.contextWindow;
+	const reserve = usage.autoCompactReserveTokens;
+	if (contextWindow === undefined || contextWindow <= 0 || reserve === undefined)
+		return 0;
+
+	return Math.min(reserve, Math.max(0, contextWindow - usage.estimatedTokens));
+}
+
+/** Estimated remaining space before the buffer, or undefined without a usable context window. */
+export function freeSpaceTokens(usage: ContextUsageSnapshot): number | undefined {
+	const contextWindow = usage.reported?.contextWindow;
+	if (contextWindow === undefined || contextWindow <= 0)
+		return undefined;
+
+	return Math.max(0, contextWindow - usage.estimatedTokens - bufferTokens(usage));
+}
+
+/** Bracketed entry header: dim datetime, breadcrumbs, visible tokens, and optional invisible reasoning. */
+export function usageEntryHeader(theme: Theme, entry: UsagePreviewEntry): string {
+	const cells: string[] = [];
+	if (entry.timestamp !== undefined) {
+		cells.push(theme.fg("dim", `[${formatEntryTimestamp(entry.timestamp)}]`));
+	}
+	entry.breadcrumb.forEach((cell, index) => {
+		// The leading cell names the producer and heads the whole block, so it is bold
+		const lead = index === 0;
+		const color: ThemeColor = lead ? "mdHeading" : "muted";
+		const name = normalizeInlineText(cell);
+		cells.push(
+			`${theme.fg("dim", "[")}${theme.fg(color, lead ? theme.bold(name) : name)}${theme.fg("dim", "]")}`,
+		);
+	});
+	cells.push(theme.fg("dim", formatTokens(entry.visibleTokens ?? entry.tokens)));
+	if (entry.invisibleReasoning !== undefined) {
+		const { tokens, basis, encoded } = entry.invisibleReasoning;
+		const marker = basis === "provider-reported" ? "≈" : "~";
+		const label = encoded ? "Encoded" : "Reasoning";
+		const total = (entry.visibleTokens ?? entry.tokens) + tokens;
+		cells.push(
+			theme.fg("dim", `+ ${label} ${marker}${formatTokens(tokens)} (${marker}${formatTokens(total)})`),
+		);
+	}
+
+	return cells.join(" ");
+}
+
+/**
+ * Complete content lines of one entry: labeled tool parts, or the whole raw
+ * entry, sanitized and wrapped under the header. `compactSkills` replaces
+ * attached skills with pi's badges, as user messages show them.
+ */
+export function usageEntryLines(
+	theme: Theme,
+	entry: UsagePreviewEntry,
+	wrapWidth: number,
+	compactSkills: boolean,
+): string[] {
+	return previewBodyLines(
+		theme,
+		entry,
+		wrapWidth,
+		(text, jsonSpan) => wrappedEntryLines(theme, expandJsonSpan(text, jsonSpan), wrapWidth, compactSkills),
+		entry.breadcrumb.at(-1),
+	);
+}
+
+/** Sanitized, wrapped lines of one text run, indented under the entry header. */
+function wrappedEntryLines(theme: Theme, text: string, wrapWidth: number, compactSkills: boolean): string[] {
+	const lines: string[] = [];
+	for (const paragraph of entryPreviewText(theme, text, compactSkills).split("\n")) {
+		const wrapped = wrapTextWithAnsi(paragraph, wrapWidth);
+		const paragraphLines = wrapped.length === 0 ? [""] : wrapped;
+		for (const line of paragraphLines)
+			lines.push(line === "" ? "" : `${BODY_INDENT}${line}`);
+	}
+
+	return lines;
+}
+
+/** Sanitize raw entry text and replace complete attached skills with pi-colored badges. */
+function entryPreviewText(theme: Theme, text: string, compactSkills: boolean): string {
+	const sanitized = normalizePreviewText(text);
+	if (!compactSkills)
+		return sanitized;
+
+	return splitSkillPreview(sanitized)
+		.map((segment) => segment.type === "text" ? segment.text : skillBadge(theme, segment.name))
+		.join("");
+}
+
+/** Render the same collapsed skill label/name colors used by pi's transcript component. */
+function skillBadge(theme: Theme, name: string): string {
+	const label = theme.fg("customMessageLabel", theme.bold("[skill]"));
+	const safeName = normalizeInlineText(name);
+	if (safeName === "")
+		return label;
+
+	return `${label} ${theme.fg("customMessageText", safeName)}`;
+}
+
 /** Show top-level categories plus Tool Output's direct per-tool breakdown. */
-function buildCategoryLegendRows(categories: readonly UsageCategory[]): CategoryLegendRow[] {
+export function buildCategoryLegendRows(categories: readonly UsageCategory[]): CategoryLegendRow[] {
 	const rows: CategoryLegendRow[] = [];
 	for (const category of categories) {
 		rows.push({ type: "category", category, depth: 0, rootId: category.id });

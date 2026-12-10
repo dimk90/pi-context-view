@@ -58,7 +58,7 @@ import {
 	stateMarkers,
 } from "./markers.ts";
 import { descriptionNoteLines, findingNotes, injectionsNotes, requestOriginLabel } from "./notes.ts";
-import { showOverlayView } from "./overlay.ts";
+import { type OnOverlayOpen, showOverlayView } from "./overlay.ts";
 import {
 	findMatches,
 	highlightLine,
@@ -86,7 +86,7 @@ const LIST_FIXED_LINE_COUNT = 10;
 const MAX_NOTICE_LINES = 3;
 const PREVIEW_FIXED_LINE_COUNT = 8;
 /** Where a diff-only row's changes count, in place of its preview estimate. */
-const DIFF_ONLY_NOTE = "counted in System Prompt";
+export const DIFF_ONLY_NOTE = "counted in System Prompt";
 /** List rows that must stay visible for the description to keep its own rows. */
 const LIST_DESCRIPTION_MIN_ROWS = 26;
 const CURSOR_COLUMN_WIDTH = 2;
@@ -127,9 +127,13 @@ interface InjectionColumns {
  * Open the Injections view as a fullscreen overlay. Resolves `false` when the host
  * never called the factory: Pi's RPC mode returns from `custom()` without a view.
  */
-export function showInjectionsView(context: ExtensionCommandContext, input: InjectionsViewInput): Promise<boolean> {
+export function showInjectionsView(
+	context: ExtensionCommandContext,
+	input: InjectionsViewInput,
+	onOpen?: OnOverlayOpen,
+): Promise<boolean> {
 	return showOverlayView(context, (theme, done, getTerminalRows, actions) =>
-		new InjectionsView(theme, input, done, getTerminalRows, actions));
+		new InjectionsView(theme, input, done, getTerminalRows, actions), onOpen);
 }
 
 /** Exported for direct render/input tests; use showInjectionsView from pi code. */
@@ -694,32 +698,9 @@ export class InjectionsView {
 		if (this.previewLines !== undefined && this.previewWrapWidth === wrapWidth)
 			return this.previewLines;
 
-		// The item preview is the full-content level, so marked JSON expands here
-		const lines = previewBodyLines(
-			this.theme,
-			item,
-			wrapWidth,
-			(text, jsonSpan) => this.wrappedTextLines(expandJsonSpan(text, jsonSpan), wrapWidth),
-			item.label,
-		);
+		const lines = injectionPreviewLines(this.theme, item, wrapWidth);
 		this.previewLines = lines;
 		this.previewWrapWidth = wrapWidth;
-
-		return lines;
-	}
-
-	/** Wrap sanitized text into indented preview lines, keeping blank lines. */
-	private wrappedTextLines(text: string, wrapWidth: number): string[] {
-		const lines: string[] = [];
-		for (const paragraph of normalizePreviewText(text).split("\n")) {
-			const wrapped = wrapTextWithAnsi(paragraph, wrapWidth);
-			if (wrapped.length === 0) {
-				lines.push("");
-				continue;
-			}
-			for (const line of wrapped)
-				lines.push(`${BODY_INDENT}${line}`);
-		}
 
 		return lines;
 	}
@@ -1138,10 +1119,41 @@ function diffColumnsWidth(columns: InjectionColumns): number {
  * contributions and `system prompt` rows, the captured request for a payload
  * change, and the session for everything else.
  */
-function previewDiffBase(item: InjectionItem): DiffBase {
+export function previewDiffBase(item: InjectionItem): DiffBase {
 	if (item.kind === "payload-change")
 		return "captured-request";
 
 	// A `system prompt` row splits pi's prompt changes by source
 	return item.source.native || item.diffOnly === true ? "default-prompt" : "session";
+}
+
+/**
+ * An item's preview body: labeled parts or its sanitized text, wrapped and
+ * indented. The item preview is the full-content level, so marked JSON
+ * expands here.
+ */
+export function injectionPreviewLines(theme: Theme, item: InjectionItem, wrapWidth: number): string[] {
+	return previewBodyLines(
+		theme,
+		item,
+		wrapWidth,
+		(text, jsonSpan) => wrappedTextLines(expandJsonSpan(text, jsonSpan), wrapWidth),
+		item.label,
+	);
+}
+
+/** Wrap sanitized text into indented preview lines, keeping blank lines. */
+function wrappedTextLines(text: string, wrapWidth: number): string[] {
+	const lines: string[] = [];
+	for (const paragraph of normalizePreviewText(text).split("\n")) {
+		const wrapped = wrapTextWithAnsi(paragraph, wrapWidth);
+		if (wrapped.length === 0) {
+			lines.push("");
+			continue;
+		}
+		for (const line of wrapped)
+			lines.push(`${BODY_INDENT}${line}`);
+	}
+
+	return lines;
 }
