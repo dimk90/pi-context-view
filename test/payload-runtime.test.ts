@@ -244,8 +244,10 @@ test("Responses with kept system messages only: calls of a removed grammar tool 
 	await runtime.session.prompt("second prompt");
 
 	const body = runtime.provider.requests.at(-1)?.body;
+	// Pi replays tool deltas, so a redeclared tool moves to the end: removing codemode redeclares read
 	const requestTools = (body?.tools as Array<{ readonly name?: string }> | undefined)?.map((tool) => tool.name);
-	assert.deepEqual(requestTools, ["read", "write"], "the request-level list is the current tool set");
+	assert.deepEqual(new Set(requestTools), new Set(["read", "write"]),
+		"the request-level list is the current tool set");
 	assert.ok(JSON.stringify(body).includes("\"input\":\"return 1;\""), "the codemode call is a grammar call");
 
 	const snapshots = await runtime.snapshots();
