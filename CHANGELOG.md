@@ -5,6 +5,9 @@
 ### New
 * `[views]` Draw both views in Pi Web as a card with the browser's own controls.
 
+### Changed
+* `[views]` Treat Codemode and MCP Servers as Pi prompt sections in token diffs.
+
 ---
 
 ## [0.9.1] - 06.12.2026

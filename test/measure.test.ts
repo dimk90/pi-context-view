@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 // Deep import bypasses the package barrel, which does not re-export buildSystemPrompt
 import { buildSystemPrompt } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
-import { analyzeSystemPrompt, type PromptOptionsSlice, textTokens, type ToolSlice } from "../src/measure.ts";
+import { analyzeSystemPrompt, isPiPromptPart, type PromptOptionsSlice, textTokens, type ToolSlice } from "../src/measure.ts";
 import { buildSnapshot, type InjectionItem } from "../src/model.ts";
 import { collectPreviewEntries, computeUsage } from "../src/usage.ts";
 import { relocateToolSurface } from "./fixtures/relocated-prompt.ts";
@@ -42,6 +42,19 @@ function loadedSkill(name: string, description: string) {
 		sourceInfo: { path: filePath, source: "user", scope: "user", origin: "top-level" },
 	} as const;
 }
+
+test("built-in extension sections keep their Pi prompt labels and ids even when deleted", () => {
+	for (const [name, label] of [["codemode", "Codemode"], ["mcp_servers", "MCP Servers"]]) {
+		const text = `<${name}>\nListed tools\n</${name}>`;
+		const id = `base-prompt:section:${name}`;
+
+		const prompt = buildSystemPrompt({ cwd: CWD });
+		const deleted = analyzeSystemPrompt(prompt, {}, [], {}, { deleted: [{ name, text }] });
+		assert.equal(findItem(analyzeSystemPrompt(`${prompt}\n\n${text}`, {}), id)?.label, label);
+		assert.equal(findItem(deleted, id)?.label, label);
+		assert.equal(isPiPromptPart(id), true);
+	}
+});
 
 test("analyzeSystemPrompt emits stable semantic ids and content-only measurements", () => {
 	const append = "APPENDED INSTRUCTION";

@@ -564,6 +564,25 @@ function diffRows(item: InjectionItem | undefined): Array<[string, number, numbe
 		.map((entry) => [entry.id, entry.tokens, entry.diff?.added ?? 0, entry.diff?.removed ?? 0]);
 }
 
+test("unchanged Codemode and MCP Servers sections have no added tokens or editors", () => {
+	const session = SessionManager.inMemory("/tmp/project");
+	session.appendMessage({
+		role: "system", content: "", timestamp: 1,
+		sections: {
+			...SECTIONS,
+			codemode: "<codemode>\nScript tools\n</codemode>",
+			mcp_servers: "<mcp_servers>\nServer list\n</mcp_servers>",
+		},
+	});
+	const items = itemsById(buildInjectionsSnapshot(input(session, {})));
+	for (const name of ["codemode", "mcp_servers"]) {
+		const item = items.get(`base-prompt:section:${name}`);
+		assert.ok(item && item.tokens > 0);
+		assert.equal(item.diff, undefined);
+		assert.deepEqual(item.editors ?? [], []);
+	}
+});
+
 test("pi's rows compare with pi's default prompt, so saved and request-only extension text both count", () => {
 	const session = createExtensionSession();
 	const edit: Tool = { ...READ, description: "Read files, edited" };

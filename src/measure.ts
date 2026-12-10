@@ -63,8 +63,14 @@ const SECTION_PARTS: Readonly<Record<string, { id: string; label: string }>> = {
 	addendum: { id: "base-prompt:appended", label: "Addendum" },
 	cwd: { id: "base-prompt:current-dir", label: "Current Dir" },
 	project_context: { id: "base-prompt:context-files", label: INSTRUCTION_FILES_LABEL },
+	codemode: { id: "base-prompt:section:codemode", label: "Codemode" },
+	mcp_servers: { id: "base-prompt:section:mcp_servers", label: "MCP Servers" },
 	skills: { id: "base-prompt:skills", label: SKILLS_LABEL },
 };
+
+function sectionPart(name: string): { id: string; label: string } {
+	return SECTION_PARTS[name] ?? { id: `base-prompt:section:${name}`, label: name };
+}
 
 /** Ids of the System Prompt parts pi renders itself; custom sections and Extension Additions are not among them. */
 const PI_PROMPT_PART_IDS: ReadonlySet<string> = new Set([
@@ -273,7 +279,7 @@ function measureSectionPart(
 	lines: readonly InjectedSpan[],
 	moved: boolean | undefined,
 ): PromptPart {
-	const block = SECTION_PARTS[section.name] ?? { id: `base-prompt:section:${section.name}`, label: section.name };
+	const block = sectionPart(section.name);
 	const toolSurface = section.name === "tools" || section.name === "rules";
 	// A tool surface keeps the newline before its first bullet, so that bullet's span stays inside the part
 	const start = toolSurface && prompt[section.body.start] === "\n" ? section.body.start : section.body.start + 1;
@@ -294,9 +300,7 @@ function measureSectionPart(
  * without its XML wrapper for the preview.
  */
 function deletedSectionPart(section: DeletedSection): PromptPart {
-	const block = SECTION_PARTS[section.name] ?? (section.name === "preamble"
-		? PREAMBLE_BLOCK
-		: { id: `base-prompt:section:${section.name}`, label: section.name });
+	const block = section.name === "preamble" ? PREAMBLE_BLOCK : sectionPart(section.name);
 	const open = `<${section.name}>`;
 	const close = `</${section.name}>`;
 	const wrapped = section.text.startsWith(open) && section.text.endsWith(close);
