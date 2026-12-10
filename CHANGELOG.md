@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## [0.10.0] - 10.12.2026
+
+Adds Pi Web integration with both views drawn as an HTML card with clickable controls (thanks to @agegr).
 
 ### New
-* `[views]` Draw both views in Pi Web as a card with the browser's own controls.
+* `[views]` Draw both views in Pi Web as a card with the browser's own controls ([#25](https://github.com/dimk90/pi-context-view/pull/25) by @agegr).
 
 ### Changed
 * `[views]` Treat Codemode and MCP Servers as Pi prompt sections in token diffs.
