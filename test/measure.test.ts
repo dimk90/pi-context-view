@@ -43,8 +43,8 @@ function loadedSkill(name: string, description: string) {
 	} as const;
 }
 
-test("built-in extension sections keep their Pi prompt labels and ids even when deleted", () => {
-	for (const [name, label] of [["codemode", "Codemode"], ["mcp_servers", "MCP Servers"]]) {
+test("Pi's Model, Codemode, and MCP Servers sections keep their Pi prompt labels and ids even when deleted", () => {
+	for (const [name, label] of [["model", "Model"], ["codemode", "Codemode"], ["mcp_servers", "MCP Servers"]]) {
 		const text = `<${name}>\nListed tools\n</${name}>`;
 		const id = `base-prompt:section:${name}`;
 

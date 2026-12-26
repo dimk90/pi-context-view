@@ -64,7 +64,8 @@ its default base.
 Pi wraps independently replaceable sections in XML. Map `tools`, `rules`,
 `docs`, `addendum`, and `cwd` to Tools, Rules, Docs, Addendum, and Current Dir.
 Keep the unwrapped preamble separately. Show the built-in extensions' `codemode`
-and `mcp_servers` sections as Codemode and MCP Servers. Both count as part of Pi's default
+and `mcp_servers` sections as Codemode and MCP Servers, and the `model` section,
+which Pi writes since 1.9.1, as Model. All three count as part of Pi's default
 prompt when present, so only changes from their saved text produce a diff.
 Read `project_context` instruction records and `skills` records as their existing
 aggregates. Overridden content that is not those generated records stays visible

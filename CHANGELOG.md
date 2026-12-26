@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+* `[views]` Treat the Model section as Pi's own prompt text in token diffs.
+
+
 ## [0.10.0] - 10.12.2026
 
 Adds Pi Web integration with both views drawn as an HTML card with clickable controls (thanks to @agegr).
@@ -10,7 +16,6 @@ Adds Pi Web integration with both views drawn as an HTML card with clickable con
 ### Changed
 * `[views]` Treat Codemode and MCP Servers as Pi prompt sections in token diffs.
 
----
 
 ## [0.9.1] - 06.12.2026
 
@@ -21,7 +26,6 @@ Adds Pi Web integration with both views drawn as an HTML card with clickable con
 * `[usage]` Fit content above the context window into the map and show it as Overflow.
 * `[views]` Accept `q`, `j`/`k`, `/`, and `n`/`N` sent as Kitty or `modifyOtherKeys` sequences.
 
----
 
 ## [0.9.0] - 27.11.2026
 

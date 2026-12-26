@@ -564,18 +564,19 @@ function diffRows(item: InjectionItem | undefined): Array<[string, number, numbe
 		.map((entry) => [entry.id, entry.tokens, entry.diff?.added ?? 0, entry.diff?.removed ?? 0]);
 }
 
-test("unchanged Codemode and MCP Servers sections have no added tokens or editors", () => {
+test("unchanged Model, Codemode, and MCP Servers sections have no added tokens or editors", () => {
 	const session = SessionManager.inMemory("/tmp/project");
 	session.appendMessage({
 		role: "system", content: "", timestamp: 1,
 		sections: {
 			...SECTIONS,
+			model: "<model>\nYou are powered by the model mock.\n</model>",
 			codemode: "<codemode>\nScript tools\n</codemode>",
 			mcp_servers: "<mcp_servers>\nServer list\n</mcp_servers>",
 		},
 	});
 	const items = itemsById(buildInjectionsSnapshot(input(session, {})));
-	for (const name of ["codemode", "mcp_servers"]) {
+	for (const name of ["model", "codemode", "mcp_servers"]) {
 		const item = items.get(`base-prompt:section:${name}`);
 		assert.ok(item && item.tokens > 0);
 		assert.equal(item.diff, undefined);

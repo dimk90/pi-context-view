@@ -63,6 +63,7 @@ const SECTION_PARTS: Readonly<Record<string, { id: string; label: string }>> = {
 	addendum: { id: "base-prompt:appended", label: "Addendum" },
 	cwd: { id: "base-prompt:current-dir", label: "Current Dir" },
 	project_context: { id: "base-prompt:context-files", label: INSTRUCTION_FILES_LABEL },
+	model: { id: "base-prompt:section:model", label: "Model" },
 	codemode: { id: "base-prompt:section:codemode", label: "Codemode" },
 	mcp_servers: { id: "base-prompt:section:mcp_servers", label: "MCP Servers" },
 	skills: { id: "base-prompt:skills", label: SKILLS_LABEL },
