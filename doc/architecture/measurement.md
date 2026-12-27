@@ -9,21 +9,9 @@ display labels.
 
 ## Token Estimates
 
-Estimates need not match pi or provider totals. Tokenizers, images, provider
-serialization, compaction timing, handler order, and payload rewrites can all
-change the result.
-
-- Do not add guessed token constants for message roles or content-block framing.
-- Do not count protocol metadata just because it appears in the request.
-  Examples include `ToolCall.id`, `ToolResultMessage.toolCallId`, and
-  `ToolResultMessage.toolName`.
-- Estimate compaction summaries, branch summaries, and context-visible bash
-  messages with `estimateTokens(convertToLlm([message])[0])`. Conversion adds
-  wrapper text that the provider receives. Exclude messages conversion drops.
-  This estimate can intentionally exceed pi's own heuristic.
-- Follow [THINKING.md](../THINKING.md) for reasoning counts, opaque signatures,
-  model retention, and thinking-preview notation. That page is the source of
-  truth for the thinking formula and its measurement evidence.
+[Token Estimation](estimation.md) owns what counts, the character classes and
+their rates, and the cost of counting. [THINKING.md](../THINKING.md) is the
+source of truth for the thinking formula and its measurement evidence.
 
 ## Token Diffs
 

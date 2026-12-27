@@ -3,8 +3,8 @@
 `/context injections` explains the latest request's contributions and changes.
 Apply the [shared design rules](../UI.md) and [preview rules](previews.md).
 [Views on snapshots](../architecture/views.md#injections) owns composition and
-snapshot behavior; [measurement](../architecture/measurement.md) owns estimates
-and attribution.
+snapshot behavior; [estimation](../architecture/estimation.md) owns token
+estimates, and [measurement](../architecture/measurement.md) owns attribution.
 
 ## Latest request
 
