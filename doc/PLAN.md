@@ -1,6 +1,10 @@
 
 # Backlog
 
+- [ ] **Check the OpenAI token rates on more sessions**:
+  - Only two sessions were available when the [rates](architecture/estimation.md#rates) were fitted.
+  - Compare the estimate with reported usage, and adjust the Dense rate if needed.
+
 - [ ] **Collapse/Expand groups in Injection view**:
   - Show max 4 items.
   - Collapse group automatically if it contains more than 4 items.

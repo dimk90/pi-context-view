@@ -3,9 +3,10 @@ import { test } from "node:test";
 
 // Deep import bypasses the package barrel, which does not re-export buildSystemPrompt
 import { buildSystemPrompt } from "../node_modules/@earendil-works/pi-coding-agent/dist/core/system-prompt.js";
-import { analyzeSystemPrompt, isPiPromptPart, type PromptOptionsSlice, textTokens, type ToolSlice } from "../src/measure.ts";
+import { analyzeSystemPrompt, isPiPromptPart, type PromptOptionsSlice, type ToolSlice } from "../src/measure.ts";
 import { buildSnapshot, type InjectionItem } from "../src/model.ts";
 import { collectPreviewEntries, computeUsage } from "../src/usage.ts";
+import { textTokens } from "../src/token-estimate.ts";
 import { relocateToolSurface } from "./fixtures/relocated-prompt.ts";
 
 const CWD = "/tmp/context-project";
@@ -43,8 +44,8 @@ function loadedSkill(name: string, description: string) {
 	} as const;
 }
 
-test("built-in extension sections keep their Pi prompt labels and ids even when deleted", () => {
-	for (const [name, label] of [["codemode", "Codemode"], ["mcp_servers", "MCP Servers"]]) {
+test("Pi's Model, Codemode, and MCP Servers sections keep their Pi prompt labels and ids even when deleted", () => {
+	for (const [name, label] of [["model", "Model"], ["codemode", "Codemode"], ["mcp_servers", "MCP Servers"]]) {
 		const text = `<${name}>\nListed tools\n</${name}>`;
 		const id = `base-prompt:section:${name}`;
 
@@ -212,7 +213,7 @@ test("analyzeSystemPrompt counts a tool's definition and leaves its prompt lines
 		assert.equal(base?.text.split(line).length, 2, line);
 		assert.equal(items.filter((entry) => entry.text.includes(line)).length, 1, line);
 	}
-	assert.equal(base?.tokens, textTokens(base?.text ?? ""));
+	assert.equal(base?.tokens, textTokens(base?.text ?? "", "generic"));
 });
 
 test("analyzeSystemPrompt gives each path extension its own source, labelled by path", () => {
@@ -308,7 +309,7 @@ test("analyzeSystemPrompt counts prompt additions in System Prompt and annotates
 		],
 	);
 	assert.ok(base?.text.endsWith(brief + docs));
-	assert.equal(base?.tokens, textTokens(base?.text ?? ""));
+	assert.equal(base?.tokens, textTokens(base?.text ?? "", "generic"));
 	assert.equal(base?.tokens, base?.children?.reduce((sum, child) => sum + child.tokens, 0));
 });
 
@@ -433,7 +434,7 @@ test("Available Tools annotates extension snippets inside the text it counts", (
 	assert.equal(search?.text.includes("Search the web"), false);
 	assert.deepEqual(search?.sections?.filter((section) => section.tokens > 0).map((section) => section.label),
 		["Definition"]);
-	assert.equal(base.tokens, textTokens(base.text));
+	assert.equal(base.tokens, textTokens(base.text, "generic"));
 	assert.equal(base.sections?.reduce((sum, section) => sum + section.tokens, 0), base.tokens);
 	assert.equal(base.sections?.map((section) => section.text).join(""), base.text);
 	assert.equal(findItem(items, "base-prompt:preamble")?.injectedReferences, undefined);
@@ -472,7 +473,7 @@ test("Guidelines annotates extension bullets in prompt order and counts them in 
 
 	const start = prompt.indexOf("<rules>\n") + "<rules>".length;
 	assert.equal(guidelines.text, prompt.slice(start, prompt.indexOf("\n</rules>", start)));
-	assert.equal(base.tokens, textTokens(base.text));
+	assert.equal(base.tokens, textTokens(base.text, "generic"));
 	assert.equal(base.chars, base.text.length);
 	assert.equal(base.sections?.reduce((sum, section) => sum + section.tokens, 0), base.tokens);
 	assert.equal(base.children?.reduce((sum, child) => sum + child.tokens, 0), base.tokens);
@@ -704,7 +705,7 @@ test("analyzeSystemPrompt marks the parts a replaced prompt drops without counti
 	assert.equal(findItem(items, "base-prompt:documentation")?.text, "");
 	assert.equal(findItem(items, "base-prompt:documentation")?.injectedReferences, undefined);
 	assert.doesNotMatch(basePrompt?.text ?? "", /Search the web|Cite sources/);
-	assert.equal(basePrompt?.tokens, textTokens(basePrompt?.text ?? ""));
+	assert.equal(basePrompt?.tokens, textTokens(basePrompt?.text ?? "", "generic"));
 	assert.equal(
 		basePrompt?.tokens,
 		(basePrompt?.sections ?? []).reduce((sum, section) => sum + section.tokens, 0),
@@ -729,7 +730,7 @@ test("analyzeSystemPrompt marks the parts a replaced prompt drops without counti
 		assert.ok(dropped.length > 0, `${id} shows the prompt lines the replacement dropped`);
 		assert.ok(dropped.every((section) => section.tokens === 0));
 		assert.equal(tool?.text.includes("Search the web"), false);
-		assert.equal(tool?.tokens, textTokens(tool?.text ?? ""));
+		assert.equal(tool?.tokens, textTokens(tool?.text ?? "", "generic"));
 	}
 	assert.deepEqual(
 		findItem(items, "tool:npm:web:search")?.sections?.map((section) => section.label),
@@ -795,7 +796,7 @@ test("analyzeSystemPrompt marks the tool sections an extension relocated past cw
 	);
 
 	// A moved block counts exactly like an unmoved one: shares still reconcile
-	assert.equal(basePrompt?.tokens, textTokens(basePrompt?.text ?? ""));
+	assert.equal(basePrompt?.tokens, textTokens(basePrompt?.text ?? "", "generic"));
 	assert.equal(
 		basePrompt?.tokens,
 		(basePrompt?.sections ?? []).reduce((sum, section) => sum + section.tokens, 0),
@@ -882,7 +883,7 @@ test("analyzeSystemPrompt measures a forced prompt without sections as one undiv
 	const items = analyzeSystemPrompt(systemPrompt, {}, RELOCATION_TOOLS.slice(1), { sources });
 	assert.deepEqual(items.map((entry) => entry.id), ["base-prompt", "tool:npm:web:search"]);
 	assert.equal(items[0]?.text, systemPrompt);
-	assert.equal(items[0]?.tokens, textTokens(systemPrompt));
+	assert.equal(items[0]?.tokens, textTokens(systemPrompt, "generic"));
 	// One part is no breakdown: an undivided prompt exposes no sub-items
 	assert.equal(items[0]?.children, undefined);
 	assert.equal(items[0]?.sections, undefined);

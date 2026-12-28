@@ -98,6 +98,14 @@ guard complete and both diffs empty.
 `compat.supportsDeveloperRole` on a reasoning model. Either role keeps the
 guard complete.
 
+### Token estimates
+
+`token-estimate` tests every class rate per model family, detection limits of
+encoded runs and wrapped lines, linear time on long line lists, and rounding.
+`token-diff` checks that edited words keep the class of their full text.
+`injections` and `index-command` check that both views use the same family for
+the same model. Use generated text only, never a user's session.
+
 ### Prompt source rows
 
 `system-prompt-rows`, `injections`, and `injections-view` test the diff-only
@@ -130,7 +138,7 @@ the first prompt, compaction, saved context omissions, abandoned branches,
 entries appended after capture, excluded probe prompts, and request-only
 additions. It also checks that a modified message keeps only its redacted,
 signature-free original. `token-diff` checks that preview word runs rebuild
-both texts and match the counted characters, including the bounded fallback.
+both texts and match the counted weights, including the bounded fallback.
 `diff-preview` and `injections-view` cover context lines, multi-line word
 highlighting, whole-line additions and deletions, expanded marked JSON, payload
 guard order, sanitization before styling, Unicode, and wrapped inverse words.

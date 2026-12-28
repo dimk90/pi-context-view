@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.11.0] - 28.12.2026
+
+Makes token estimates much closer to the usage reported by providers, with separate rates
+for Claude, GPT, and other models, and for base64, CJK, and other kinds of text.
+
+### New
+* `[views]` Estimate tokens with separate rates for Claude, GPT, and other models.
+
+### Fixed
+* `[views]` Fix far too low token estimates for base64, CJK, and dense text ([#26](https://github.com/dimk90/pi-context-view/issues/26)).
+* `[views]` Treat the Model section as Pi's own prompt text in token diffs.
+
+
 ## [0.10.0] - 10.12.2026
 
 Adds Pi Web integration with both views drawn as an HTML card with clickable controls (thanks to @agegr).
@@ -10,7 +23,6 @@ Adds Pi Web integration with both views drawn as an HTML card with clickable con
 ### Changed
 * `[views]` Treat Codemode and MCP Servers as Pi prompt sections in token diffs.
 
----
 
 ## [0.9.1] - 06.12.2026
 
@@ -21,7 +33,6 @@ Adds Pi Web integration with both views drawn as an HTML card with clickable con
 * `[usage]` Fit content above the context window into the map and show it as Overflow.
 * `[views]` Accept `q`, `j`/`k`, `/`, and `n`/`N` sent as Kitty or `modifyOtherKeys` sequences.
 
----
 
 ## [0.9.0] - 27.11.2026
 

@@ -319,7 +319,7 @@ test("prompt additions render as guessed attributions with their own caveat", ()
 	const view = new InjectionsView(theme, { snapshot }, () => {}, () => 40);
 	// System Prompt counts the addition; no extension row counts it again
 	const list = plain(view.render(120));
-	assert.match(list, /└─ Extension Additions \.+ +9\n/);
+	assert.match(list, /└─ Extension Additions \.+ +8\n/);
 	assert.doesNotMatch(list, /npm:web|system prompt additions/);
 	view.handleInput("j"); // System Prompt
 	view.handleInput("\r");
@@ -639,7 +639,7 @@ test("a relocated block stays a counted System Prompt part, marked where it now 
 	assert.deepEqual(
 		rows.map((row) => row.replace(/^[\s│├└─]+/, ""))
 			.filter((row) => /^(Current Dir|Tools|Rules) …/.test(row)),
-		["Current Dir \u2026  2", "Tools \u2026 11 · Moved", "Rules \u2026 16 · Moved"],
+		["Current Dir \u2026  2", "Tools \u2026 10 · Moved", "Rules \u2026 12 · Moved"],
 	);
 
 	const row = list.find((line) => plain([line]).includes("Rules"));
@@ -658,15 +658,15 @@ test("a relocated block stays a counted System Prompt part, marked where it now 
 	view.handleInput("j"); // System Prompt
 	view.handleInput("\r");
 	const parent = plain(view.render(120));
-	assert.match(parent.replace(/\s+/g, " "), /Tools · 11 tokens · Moved/);
-	assert.match(parent.replace(/\s+/g, " "), /Rules · 16 tokens · Moved/);
+	assert.match(parent.replace(/\s+/g, " "), /Tools · 10 tokens · Moved/);
+	assert.match(parent.replace(/\s+/g, " "), /Rules · 12 tokens · Moved/);
 	assert.ok(parent.includes(`- ${SNIPPET_LINE}${ARROW}${SOURCE}:${TOOL}`));
 
 	view.handleInput("\u001b");
 	for (let step = 0; step < 4; step++)
 		view.handleInput("j"); // Available Tools
 	view.handleInput("\r");
-	assert.match(plain(view.render(120)), /Tools\s+pi · 11 tokens · Moved/);
+	assert.match(plain(view.render(120)), /Tools\s+pi · 10 tokens · Moved/);
 	assert.ok(plain(view.render(120)).includes(`- ${SNIPPET_LINE}${ARROW}${SOURCE}:${TOOL}`));
 
 	for (const width of [30, 60, 80, 120]) {
@@ -689,8 +689,8 @@ test("Usage preserves moved parts, their estimates, and their marker across them
 	view.handleInput("\r");
 
 	const preview = view.render(120);
-	assert.match(plain(preview), /Tools · 11 tokens · Moved/);
-	assert.match(plain(preview), /Rules · 16 tokens · Moved/);
+	assert.match(plain(preview), /Tools · 10 tokens · Moved/);
+	assert.match(plain(preview), /Rules · 12 tokens · Moved/);
 	assertLegend(preview, theme, ["highlighted", "moved"]);
 	assert.ok(preview.some((line) => line.includes(styledMarker(theme, "moved"))));
 

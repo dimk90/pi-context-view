@@ -32,16 +32,16 @@ test("prompt rows round extension shares cumulatively and leave all removals una
 	const first = { id: "first", label: "first", native: false };
 	const second = { id: "second", label: "second", native: false };
 	const part: InjectionItem = {
-		...item("tools", "abcdefghij", 3, 2), requestOnly: true,
+		...item("tools", "abcdefghij", 2, 2), requestOnly: true,
 		injectedReferences: [
 			{ start: 0, end: 5, source: first },
 			{ start: 5, end: 10, source: second },
 		],
 	};
-	const rows = buildSystemPromptRows([prompt([part])], [prompt([{ ...part, requestOnly: undefined }])]);
+	const rows = buildSystemPromptRows([prompt([part])], [prompt([{ ...part, requestOnly: undefined }])], "generic");
 
 	assert.deepEqual(rows.map((row) => [row.source.label, row.diff, row.requestOnly]), [
-		["first", { added: 2, removed: 0 }, undefined],
+		["first", { added: 1, removed: 0 }, undefined],
 		["second", { added: 1, removed: 0 }, undefined],
 		["unattributed", { added: 0, removed: 2 }, true],
 	], "an unknown edit to pi text must not mark unchanged extension lines as request-only");
@@ -51,7 +51,7 @@ test("prompt rows round extension shares cumulatively and leave all removals una
 test("extension shares never exceed the part's added diff, even when its estimate rounds down", () => {
 	const source = { id: "source", label: "source", native: false };
 	const part = { ...item("tools", "abcde", 1), injectedReferences: [{ start: 0, end: 5, source }] };
-	const rows = buildSystemPromptRows([prompt([part])], [prompt([part])]);
+	const rows = buildSystemPromptRows([prompt([part])], [prompt([part])], "generic");
 	assert.deepEqual(rows.map((row) => row.diff), [{ added: 1, removed: 0 }]);
 	assert.equal(rows[0]?.requestOnly, undefined);
 });
@@ -64,7 +64,7 @@ test("the unattributed prompt row includes instruction files and skills without 
 		{ ...file, id: "context-files", children: [file], requestOnly: undefined },
 		{ ...skill, id: "skills", children: [skill], requestOnly: undefined },
 	];
-	const rows = buildSystemPromptRows(records, []);
+	const rows = buildSystemPromptRows(records, [], "generic");
 	assert.deepEqual(rows.map((row) => [row.source, row.diff, row.requestOnly]), [
 		[AGGREGATE_SOURCE, { added: 6, removed: 4 }, true],
 	]);
@@ -80,7 +80,7 @@ test("the unattributed prompt row includes instruction files and skills without 
 
 test("a forced undivided prompt is request-only and wholly unattributed", () => {
 	const forced: InjectionItem = { ...item("base-prompt", "Forced prompt", 4, 30), change: "forced" };
-	const rows = buildSystemPromptRows([forced], []);
+	const rows = buildSystemPromptRows([forced], [], "generic");
 	assert.deepEqual(rows.map((row) => [row.source, row.diff, row.requestOnly]), [
 		[AGGREGATE_SOURCE, forced.diff, true],
 	]);
@@ -93,7 +93,7 @@ test("a replacement's dropped lines create no system prompt row", () => {
 		source: "npm:web",
 	}]);
 	assert.ok(parts[0]?.children?.some((part) => part.dropped === true && part.injectedReferences?.length));
-	assert.deepEqual(buildSystemPromptRows(parts, parts), []);
+	assert.deepEqual(buildSystemPromptRows(parts, parts, "generic"), [], "generic");
 });
 
 test("an unregistered recorded tool and its prompt lines belong to unattributed", () => {
@@ -110,7 +110,7 @@ test("an unregistered recorded tool and its prompt lines belong to unattributed"
 		[[AGGREGATE_SOURCE, "old_tool"]]);
 
 	const part = { ...tools, diff: { added: 6, removed: 0 } };
-	const rows = buildSystemPromptRows([prompt([part])], [prompt([part])]);
+	const rows = buildSystemPromptRows([prompt([part])], [prompt([part])], "generic");
 	assert.deepEqual(rows.map((row) => [row.source, row.diff]), [
 		[AGGREGATE_SOURCE, { added: 6, removed: 0 }],
 	]);
@@ -123,7 +123,7 @@ test("a removed session-only child stays in the unattributed preview and marks t
 		...item("skills", kept.text + removed.text), kind: "skills", children: [kept, removed],
 	};
 	const request: InjectionItem = { ...session, children: [kept], diff: { added: 0, removed: removed.tokens } };
-	const rows = buildSystemPromptRows([request], [session]);
+	const rows = buildSystemPromptRows([request], [session], "generic");
 	assert.deepEqual(rows.map((row) => [row.diff, row.requestOnly]), [[request.diff, true]]);
 	assert.deepEqual(rows[0]?.sections?.map((section) => [section.label, section.text, section.diff]), [
 		[removed.label, removed.text, request.diff],
@@ -141,12 +141,12 @@ test("part editors use the ownership split for saved lines, but never infer a re
 	const source = { id: "ext", label: "npm:web", native: false };
 	const part: InjectionItem = { ...item("base-prompt:additions", "abcdefgh", 3, 1),
 		injectedReferences: [{ start: 0, end: 8, source, attribution: "guess" }] };
-	assert.deepEqual(partEditors(part), [
+	assert.deepEqual(partEditors(part, "generic"), [
 		{ type: "extension", source, attribution: "guess" }, { type: "unknown" },
 	]);
-	assert.deepEqual(partEditors({ ...part, requestOnly: true }), [{ type: "unknown" }]);
-	assert.equal(partEditors({ ...part, diff: undefined }), undefined);
-	assert.deepEqual(partEditors({ ...part, injectedReferences: [{ start: 0, end: 8, source: AGGREGATE_SOURCE }] }),
+	assert.deepEqual(partEditors({ ...part, requestOnly: true }, "generic"), [{ type: "unknown" }]);
+	assert.equal(partEditors({ ...part, diff: undefined }, "generic"), undefined);
+	assert.deepEqual(partEditors({ ...part, injectedReferences: [{ start: 0, end: 8, source: AGGREGATE_SOURCE }] }, "generic"),
 		[{ type: "unknown" }]);
 });
 
@@ -156,7 +156,7 @@ test("unattributed request edits do not inherit saved changes from known owners 
 		injectedReferences: [{ start: 0, end: 8, source }] };
 	const request: InjectionItem = { ...session, text: "abcdefgh edited", requestOnly: true, savedChange: true,
 		diff: { added: 4, removed: 1 } };
-	const rows = buildSystemPromptRows([prompt([request])], [prompt([session])]);
+	const rows = buildSystemPromptRows([prompt([request])], [prompt([session])], "generic");
 	assert.equal(rows[0]?.savedChange, true, "the extension's lines are saved");
 	assert.equal(rows[0]?.requestOnly, undefined);
 	assert.equal(rows[1]?.savedChange, undefined, "the unknown edit is only in the request");
@@ -164,7 +164,7 @@ test("unattributed request edits do not inherit saved changes from known owners 
 
 	const unownedSession = { ...session, injectedReferences: [{ start: 0, end: 8, source: AGGREGATE_SOURCE }] };
 	const unownedRequest = { ...request, injectedReferences: unownedSession.injectedReferences };
-	const unowned = buildSystemPromptRows([prompt([unownedRequest])], [prompt([unownedSession])]);
+	const unowned = buildSystemPromptRows([prompt([unownedRequest])], [prompt([unownedSession])], "generic");
 	assert.equal(unowned[0]?.savedChange, true, "unowned extension lines the session keeps are saved too");
 	assert.equal(unowned[0]?.requestOnly, true);
 });

@@ -2,8 +2,8 @@
  * Word-level comparison of two texts and the token diff it implies. Pure
  * string logic shared by the Injections composition; no pi access.
  */
-import { charTokens } from "./measure.ts";
 import type { TokenDiff } from "./model.ts";
+import { characterWeights, type ModelFamily, sumWeights, weightTokens } from "./token-estimate.ts";
 
 /** A word, a whitespace run, or one other character; together they cover the whole text. */
 const WORD_PATTERN = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
@@ -15,12 +15,15 @@ const WORD_PATTERN = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
  */
 const MAX_EDIT_STEPS = 2_000;
 
-/** Characters a word-level comparison found only in one of two texts. */
+/**
+ * Weight of the words a comparison found only in one of two texts, in the
+ * units of `characterWeights()`: each word keeps the rate it has in its text.
+ */
 export interface WordChanges {
-	/** Characters only in the later text. */
-	readonly addedChars: number;
-	/** Characters only in the earlier text. */
-	readonly removedChars: number;
+	/** Weight of the words only in the later text. */
+	readonly addedWeight: number;
+	/** Weight of the words only in the earlier text. */
+	readonly removedWeight: number;
 }
 
 /** One contiguous run in a word comparison; joining each side reconstructs its exact text. */
@@ -39,36 +42,45 @@ export interface DiffSide {
  * Tokens `request` gained and lost against `base`, or undefined when neither
  * changed a token. No base means everything was added, and equal texts mean
  * no change, even when a share of a larger estimate rounds differently.
- * Otherwise a word-level comparison supplies the changed characters, rounded
- * up to tokens, and any rounding difference goes to the side with changed
- * characters, so that base tokens plus `added` minus `removed` equals the
+ * Otherwise a word-level comparison supplies the changed words, whose weight
+ * rounds up to tokens, and any rounding difference goes to the side with changed
+ * words, so that base tokens plus `added` minus `removed` equals the
  * request tokens. An empty request with no tokens removes the whole base, and
  * no diff removes more than the base or adds more than the request has.
  */
-export function measureTokenDiff(base: DiffSide | undefined, request: DiffSide): TokenDiff | undefined {
+export function measureTokenDiff(
+	base: DiffSide | undefined,
+	request: DiffSide,
+	family: ModelFamily,
+): TokenDiff | undefined {
 	if (base === undefined)
 		return nonEmptyDiff({ added: request.tokens, removed: 0 });
 	if (base.text === request.text)
 		return undefined;
 
-	const changes = countWordChanges(base.text, request.text);
+	const changes = weighWordChanges(base.text, request.text, family);
 
 	return nonEmptyDiff(reconcileTokens(base.tokens, request.tokens, changes));
 }
 
 /**
- * Characters only in `before` or only in `after`, aligning words with Myers'
+ * Weight of the words only in `before` or only in `after`, aligned with Myers'
  * shortest edit script after matching the common ends. A difference too large
  * to align within `MAX_EDIT_STEPS` counts its whole middle as replaced.
  */
-export function countWordChanges(before: string, after: string): WordChanges {
+export function weighWordChanges(before: string, after: string, family: ModelFamily): WordChanges {
 	if (before === after)
-		return { addedChars: 0, removedChars: 0 };
+		return { addedWeight: 0, removedWeight: 0 };
 
 	const words = comparisonWords(before, after);
-	const matchedChars = words.prefix.length + words.suffix.length + matchedMiddleChars(words.before, words.after);
+	const beforeWeights = wordWeights(words.before, words.prefix.length, characterWeights(before, family));
+	const afterWeights = wordWeights(words.after, words.prefix.length, characterWeights(after, family));
+	const kept = alignWords(words.before, words.after, { before: beforeWeights, after: afterWeights });
 
-	return { addedChars: after.length - matchedChars, removedChars: before.length - matchedChars };
+	return {
+		addedWeight: sumOf(afterWeights) - kept.after,
+		removedWeight: sumOf(beforeWeights) - kept.before,
+	};
 }
 
 /**
@@ -81,7 +93,7 @@ export function diffWords(before: string, after: string): WordDiffPart[] {
 
 	const words = comparisonWords(before, after);
 	const trace: Int32Array[] = [];
-	matchedMiddleChars(words.before, words.after, trace);
+	alignWords(words.before, words.after, undefined, trace);
 
 	const middle = trace.length === 0
 		? [{ type: "removed" as const, text: words.before.join("") },
@@ -132,42 +144,76 @@ function comparisonWords(before: string, after: string): ComparisonWords {
 	};
 }
 
+/** Weight of each middle word, which starts at `start` in its text. */
+function wordWeights(words: readonly string[], start: number, weights: Uint8Array): number[] {
+	let offset = start;
+
+	return words.map((word) => {
+		const weight = sumWeights(weights, offset, offset + word.length);
+		offset += word.length;
+
+		return weight;
+	});
+}
+
+/** Sum of a list of weights. */
+function sumOf(weights: readonly number[]): number {
+	return weights.reduce((sum, weight) => sum + weight, 0);
+}
+
+/** Word weights of both sides; equal words can differ, such as one inside an encoded run on one side. */
+interface SideWeights {
+	readonly before: readonly number[];
+	readonly after: readonly number[];
+}
+
 /**
- * Characters of the words Myers' shortest edit script keeps in both
+ * Weight on each side of the words Myers' shortest edit script keeps in both
  * sequences, or 0 when it needs more than `MAX_EDIT_STEPS`. Each diagonal
- * remembers the kept characters of its furthest path. Only previews request
- * a trace; counts keep linear working memory. A failed alignment clears it.
+ * remembers the kept weights of its furthest path. Only previews request a
+ * trace, and they need no weights; counts keep linear working memory. A
+ * failed alignment clears the trace.
  */
-function matchedMiddleChars(before: readonly string[], after: readonly string[], trace?: Int32Array[]): number {
+function alignWords(
+	before: readonly string[],
+	after: readonly string[],
+	weights: SideWeights | undefined,
+	trace?: Int32Array[],
+): { readonly before: number; readonly after: number } {
 	const n = before.length;
 	const m = after.length;
 	if (n === 0 || m === 0)
-		return 0;
+		return { before: 0, after: 0 };
 
 	const maxSteps = Math.min(n + m, MAX_EDIT_STEPS);
 	const offset = maxSteps + 1;
 	// Search state per diagonal k = x - y:
-	//   furthest[offset + k]   the furthest x reached on diagonal k
-	//   kept[offset + k]       its kept characters
+	//   furthest[offset + k]     the furthest x reached on diagonal k
+	//   keptBefore[offset + k]   its kept weight in `before`
+	//   keptAfter[offset + k]    its kept weight in `after`
 	const furthest = new Int32Array(2 * offset + 1);
-	const kept = new Float64Array(2 * offset + 1);
+	const keptBefore = new Float64Array(2 * offset + 1);
+	const keptAfter = new Float64Array(2 * offset + 1);
 	for (let steps = 0; steps <= maxSteps; steps++) {
 		for (let k = -steps; k <= steps; k += 2) {
 			const insertion = k === -steps || (k !== steps && furthest[offset + k - 1] < furthest[offset + k + 1]);
 			const from = offset + (insertion ? k + 1 : k - 1);
 			let x = insertion ? furthest[from] : furthest[from] + 1;
 			let y = x - k;
-			let chars = kept[from];
+			let beforeWeight = keptBefore[from];
+			let afterWeight = keptAfter[from];
 			while (x < n && y < m && before[x] === after[y]) {
-				chars += before[x].length;
+				beforeWeight += weights?.before[x] ?? 0;
+				afterWeight += weights?.after[y] ?? 0;
 				x++;
 				y++;
 			}
 			furthest[offset + k] = x;
-			kept[offset + k] = chars;
+			keptBefore[offset + k] = beforeWeight;
+			keptAfter[offset + k] = afterWeight;
 			if (x >= n && y >= m) {
 				trace?.push(furthest.slice(offset - steps, offset + steps + 1));
-				return chars;
+				return { before: beforeWeight, after: afterWeight };
 			}
 		}
 		trace?.push(furthest.slice(offset - steps, offset + steps + 1));
@@ -175,7 +221,7 @@ function matchedMiddleChars(before: readonly string[], after: readonly string[],
 	if (trace !== undefined)
 		trace.length = 0;
 
-	return 0;
+	return { before: 0, after: 0 };
 }
 
 /** Walk a successful Myers trace backward, then restore word order. */
@@ -206,23 +252,23 @@ function traceParts(before: readonly string[], after: readonly string[], trace: 
 }
 
 /**
- * Round changed characters up to tokens, then give the difference to the base
- * estimate to the side with changed characters, so the result reconciles
+ * Round changed words up to tokens, then give the difference to the base
+ * estimate to the side with changed words, so the result reconciles
  * exactly. An image, for example, changes the estimate far more than its text.
  * Text the estimates leave out, such as the JSON around a message's content
- * blocks, can count more changed characters than either side has tokens; the
+ * blocks, can weigh more in changed words than either side has tokens; the
  * diff then replaces the whole base.
  */
 function reconcileTokens(baseTokens: number, requestTokens: number, changes: WordChanges): TokenDiff {
-	let added = charTokens(changes.addedChars);
-	let removed = charTokens(changes.removedChars);
+	let added = weightTokens(changes.addedWeight);
+	let removed = weightTokens(changes.removedWeight);
 	const error = requestTokens - baseTokens - (added - removed);
 	if (error > 0) {
-		const cut = changes.addedChars > 0 ? 0 : Math.min(error, removed);
+		const cut = changes.addedWeight > 0 ? 0 : Math.min(error, removed);
 		removed -= cut;
 		added += error - cut;
 	} else if (error < 0) {
-		const cut = changes.removedChars > 0 ? 0 : Math.min(-error, added);
+		const cut = changes.removedWeight > 0 ? 0 : Math.min(-error, added);
 		added -= cut;
 		removed += -error - cut;
 	}

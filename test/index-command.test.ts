@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { ExtensionAPI, ExtensionCommandContext, RegisteredCommand } from "@earendil-works/pi-coding-agent";
+import {
+	type ExtensionAPI,
+	type ExtensionCommandContext,
+	type RegisteredCommand,
+	SessionManager,
+} from "@earendil-works/pi-coding-agent";
 
 import type { ContextView } from "../src/command.ts";
 import registerExtension from "../src/index.ts";
 import { SnapshotStore } from "../src/snapshot.ts";
+import { type ModelFamily, textTokens } from "../src/token-estimate.ts";
 import { createIsolatedConfigStore } from "./harness/settings.ts";
+import { createView, type ViewFactory } from "./harness/ui.ts";
 
 /** Handler Pi calls for a registered slash command. */
 type CommandHandler = RegisteredCommand["handler"];
@@ -19,7 +26,7 @@ interface RegisteredExtension {
 }
 
 /** Register the extension against a minimal Pi stub that records its handlers. */
-function registerWithFakePi(): RegisteredExtension {
+function registerWithFakePi(snapshots = new SnapshotStore()): RegisteredExtension {
 	const handlers = new Map<string, Array<(...args: unknown[]) => unknown>>();
 	let commandHandler: CommandHandler | undefined;
 	let sent = 0;
@@ -36,9 +43,11 @@ function registerWithFakePi(): RegisteredExtension {
 		getAllTools: () => [],
 		getActiveTools: () => [],
 		getCommands: () => [],
+		getSettings: () => ({}),
+		events: { emit: () => undefined },
 	} as unknown as ExtensionAPI;
 
-	registerExtension(pi, new SnapshotStore(), createIsolatedConfigStore());
+	registerExtension(pi, snapshots, createIsolatedConfigStore());
 	assert.ok(commandHandler, "the extension registers /context");
 
 	return {
@@ -107,5 +116,44 @@ for (const view of ["usage", "injections"] satisfies ContextView[]) {
 		assert.deepEqual(notified, [refusal], "the refusal replaces the fallback");
 		assert.equal(opened(), false);
 		assert.equal(extension.sentUserMessages(), 0, "no probe starts during compaction");
+	});
+}
+
+for (const view of ["usage", "injections"] satisfies ContextView[]) {
+	test(`/context ${view} estimates with the selected model's rates`, async () => {
+		const prompt = "You are a test assistant. ".repeat(40);
+		const session = SessionManager.inMemory("/tmp/project");
+		session.appendMessage({ role: "system", content: prompt, timestamp: 1 });
+
+		const snapshots = new SnapshotStore();
+		snapshots.publish({
+			id: 1, origin: "synthetic-probe", leafId: session.getLeafId(),
+			changes: { conversation: [], system: [] }, guard: { status: "pending" },
+		});
+		const extension = registerWithFakePi(snapshots);
+		/** The System Prompt estimate the view shows for one model. */
+		const shownTokens = async (id: string): Promise<string | undefined> => {
+			let frame = "";
+			const context = {
+				...createTuiContext().context,
+				ui: {
+					notify: () => undefined,
+					custom: async (factory: ViewFactory) => {
+						frame = (await createView(factory)).render(120).join("\n");
+					},
+				},
+				model: { provider: "any", api: "any", id, contextWindow: 200_000 },
+				getContextUsage: () => undefined,
+				sessionManager: session,
+			} as unknown as ExtensionCommandContext;
+			await extension.runCommand(view, context);
+
+			return /System Prompt \.+ +(\S+)/.exec(frame)?.[1];
+		};
+		const expected = (family: ModelFamily) => `${textTokens(prompt.trimEnd(), family)}`;
+
+		assert.equal(await shownTokens("claude-test"), expected("anthropic"));
+		assert.equal(await shownTokens("gpt-test"), expected("openai"));
+		assert.equal(await shownTokens("qwen-test"), expected("generic"));
 	});
 }

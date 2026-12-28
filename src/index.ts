@@ -35,11 +35,12 @@ import { ProbeFilter, registerProbeFilter } from "./probe/filter.ts";
 import { registerSilentProbe, SilentProbe } from "./probe/silent-probe.ts";
 import { ProbeTrigger } from "./probe/trigger.ts";
 import { createProbeView } from "./probe/view.ts";
-import { applyRequestSnapshot } from "./projection.ts";
+import { applyRequestSnapshot, readProjection } from "./projection.ts";
 import { collectPromptSources } from "./prompt-additions.ts";
 import { buildUsageSnapshot } from "./replay.ts";
 import { readAutoCompactReserveTokens } from "./settings.ts";
 import { SnapshotStore } from "./snapshot.ts";
+import { modelFamily } from "./token-estimate.ts";
 import { type InjectionsViewInput, showInjectionsView } from "./ui/injections-view.ts";
 import { showUsageView, type UsageViewInput } from "./ui/usage-view.ts";
 import { InjectionsWebCard, PI_WEB_CLAIM_UI_EVENT, UsageWebCard, type WebCardClaim } from "./ui/web-card.ts";
@@ -69,6 +70,9 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 		latest: RequestSnapshotResult,
 		loadedConfig: ConfigLoadResult,
 	): Promise<boolean> {
+		const branch = readProjection(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId(),
+			(messages) => probeView.filterMessages(messages));
+		const nextRequestModel = resolveNextRequestModel(ctx.model, branch.map(({ message }) => message));
 		if (latest.type !== "snapshot") {
 			return showInjections(ctx, {
 				snapshot: buildFallbackInjectionsSnapshot({
@@ -77,6 +81,7 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 					allTools: pi.getAllTools(),
 					activeToolNames: pi.getActiveTools(),
 					promptSources: collectPromptSources(pi.getAllTools(), pi.getCommands()),
+					modelFamily: modelFamily(nextRequestModel?.id),
 				}),
 				requestMissing: latest.type === "missing",
 				probingDisabled: latest.type === "unprobed",
@@ -96,6 +101,7 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 				promptSources: collectPromptSources(pi.getAllTools(), pi.getCommands()),
 				systemPrompt: ctx.getSystemPrompt(),
 				activeToolNames: pi.getActiveTools(),
+				nextRequestModel,
 			}),
 			probe: snapshot.origin === "synthetic-probe",
 			guard: snapshot.guard,
@@ -123,6 +129,8 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 			leafId: ctx.sessionManager.getLeafId(),
 			filterMessages: (projected) => probeView.filterMessages(projected),
 		});
+		// Pi's routed-model lookup reads its session messages, not the request's changes
+		const nextRequestModel = resolveNextRequestModel(ctx.model, branchMessages);
 		const current = buildUsageSnapshot({
 			messages,
 			systemChanges,
@@ -132,6 +140,7 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 			allTools: pi.getAllTools(),
 			activeToolNames: pi.getActiveTools(),
 			promptSources: collectPromptSources(pi.getAllTools(), pi.getCommands()),
+			modelFamily: modelFamily(nextRequestModel?.id),
 		});
 
 		const input: UsageViewInput = {
@@ -140,8 +149,7 @@ export default function (pi: ExtensionAPI, snapshots = new SnapshotStore(), conf
 				messages,
 				reported: toReportedUsage(ctx.getContextUsage()),
 				modelLabel: ctx.model?.id,
-				// Pi's routed-model lookup reads its session messages, not the request's changes
-				nextRequestModel: resolveNextRequestModel(ctx.model, branchMessages),
+				nextRequestModel,
 				autoCompactReserveTokens: readAutoCompactReserveTokens(pi, ctx.model),
 			}),
 			probingDisabled: latest.type === "unprobed",

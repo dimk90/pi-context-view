@@ -313,7 +313,8 @@ deleted messages, that thinking gets no preview and no marker. Without a model,
 all thinking counts. [THINKING.md](../THINKING.md#counting-architecture) holds
 the counting rules.
 
-This is a provider-independent semantic estimate, not a wire-size estimate.
+This is a semantic estimate with the [rates](estimation.md#model-families) of the
+next request's model, not a wire-size estimate.
 Some providers keep earlier section versions or tool declarations in the cached
 transcript; others collapse them. Usage deliberately does not count that
 history, patch framing, or provider-specific serialization.

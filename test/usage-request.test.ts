@@ -41,7 +41,7 @@ function usage(session: SessionManager, snapshot?: RequestSnapshot): ReturnType<
 	});
 }
 
-test("#6: replacing a 40,000-character user message with bbbb counts 1 token, not 10,001", () => {
+test("#6: replacing a 40,000-character user message with bbbb counts 1 token, not 6,401", () => {
 	const session = SessionManager.inMemory("/tmp/project");
 	const original = user("a".repeat(40_000));
 	const entryId = session.appendMessage(original);
@@ -50,7 +50,7 @@ test("#6: replacing a 40,000-character user message with bbbb counts 1 token, no
 	assert.deepEqual(snapshot.changes.conversation, [
 		{ type: "modified", entryId, message: replacement, attribution: {} },
 	]);
-	assert.equal(usage(session).estimatedTokens, 10_000, "the session still holds the original");
+	assert.equal(usage(session).estimatedTokens, 6_400, "the session still holds the original");
 
 	const observed = usage(session, snapshot);
 	assert.equal(observed.estimatedTokens, 1);
@@ -81,7 +81,7 @@ test("#6: a reorder is a deletion plus an addition and each message counts once"
 	assert.deepEqual(snapshot.changes.conversation.map((change) => change.type).sort(), ["added", "deleted"]);
 
 	const observed = usage(session, snapshot);
-	assert.equal(observed.estimatedTokens, 10_002);
+	assert.equal(observed.estimatedTokens, 6_402);
 	assert.deepEqual(observed.categories.flatMap(collectPreviewEntries).map((entry) => entry.text),
 		messages.map((message) => message.content), "previews contain each message once, ordered by timestamp");
 });
@@ -114,6 +114,6 @@ for (const navigation of ["branch", "compaction"] as const) {
 		assert.ok(!texts.includes("bbbb"));
 		assert.ok(texts.includes(navigation === "branch" ? original.content : current.content));
 		if (navigation === "branch")
-			assert.equal(observed.estimatedTokens, 10_001);
+			assert.equal(observed.estimatedTokens, 6_401);
 	});
 }

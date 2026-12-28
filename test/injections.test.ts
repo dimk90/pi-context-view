@@ -18,6 +18,8 @@ import type {
 	RequestSnapshot,
 	SystemChange,
 } from "../src/snapshot.ts";
+import { buildUsageSnapshot } from "../src/replay.ts";
+import { type ModelFamily, textTokens } from "../src/token-estimate.ts";
 
 const READ = {
 	name: "read", description: "Read files", parameters: { type: "object", properties: {} },
@@ -124,9 +126,9 @@ test("the composition replays the recorded prompt and tools and lists session cu
 	assert.deepEqual(items.get("base-prompt")?.children?.map((child) => child.id),
 		["preamble", "available-tools", "documentation", "current-dir"].map((id) => `base-prompt:${id}`));
 	assert.equal(items.get("tool:builtin")?.children?.length, 2);
-	assert.deepEqual(describeMessages(snapshot), ["unattributed / fixture-notes · 3"],
+	assert.deepEqual(describeMessages(snapshot), ["unattributed / fixture-notes · 2"],
 		"user prompts are not injections");
-	assert.deepEqual([messagesRow(snapshot)?.id, messagesRow(snapshot)?.tokens], ["messages", 3]);
+	assert.deepEqual([messagesRow(snapshot)?.id, messagesRow(snapshot)?.tokens], ["messages", 2]);
 	assert.equal(messagesRow(snapshot)?.sections?.length, 1);
 	assert.deepEqual(snapshot.groups.map((group) => group.source.label), ["pi", "unattributed"],
 		"a customType forms no group of its own");
@@ -156,15 +158,15 @@ test("conversation changes form one unattributed messages row, in session order,
 	}));
 
 	assert.deepEqual(describeMessages(snapshot), [
-		"unattributed / fixture-notes · 6 · modified",
+		"unattributed / fixture-notes · 4 · modified",
 		"unattributed / user · 0 · deleted",
-		"unattributed / user · 5 · modified",
-		"unattributed / fixture-add · 3 · added",
-		"unattributed / user · 4 · added",
+		"unattributed / user · 4 · modified",
+		"unattributed / fixture-add · 2 · added",
+		"unattributed / user · 3 · added",
 	], "a modified or deleted message takes its session original's place; additions follow");
 
 	const row = messagesRow(snapshot);
-	assert.deepEqual([row?.id, row?.tokens, row?.requestOnly], ["messages", 18, true]);
+	assert.deepEqual([row?.id, row?.tokens, row?.requestOnly], ["messages", 13, true]);
 	assert.equal(row?.sections?.filter((part) => part.change !== "deleted").length, 4,
 		"the sent messages leave the deletion out");
 	assert.equal(row?.text, ["rewritten stored note", "edited second prompt", "added note", "added user text"]
@@ -173,7 +175,7 @@ test("conversation changes form one unattributed messages row, in session order,
 	const parts = row?.sections ?? [];
 	assert.ok(parts.every((part) => (part.requestOnly === true) === (part.change !== undefined)),
 		"every changed message is request-only; a session part is not");
-	assert.deepEqual([parts[2]?.label, parts[2]?.text, parts[2]?.tokens], ["user", "edited second prompt", 5]);
+	assert.deepEqual([parts[2]?.label, parts[2]?.text, parts[2]?.tokens], ["user", "edited second prompt", 4]);
 	assert.equal(parts[2]?.message?.original?.text, "second prompt", "a modification keeps its base in the same part");
 	assert.equal(parts[1]?.text, "first prompt", "a deletion previews the session original");
 	assert.deepEqual(parts.map((part) => part.message?.userPrompt), [undefined, 1, 2, 2, 2],
@@ -213,13 +215,13 @@ test("deletion-only messages and payload findings retain their rows and parts at
 	const messages = messagesRow(snapshot);
 	const payload = payloadRow(snapshot);
 	assert.deepEqual([messages?.id, messages?.tokens, messages?.text, messages?.diff],
-		["messages", 0, "", { added: 0, removed: 3 }], "a deletion is not a sent message");
+		["messages", 0, "", { added: 0, removed: 2 }], "a deletion is not a sent message");
 	assert.deepEqual(messages?.sections?.map((part) => [part.label, part.text, part.tokens]),
 		[["fixture-notes", "stored note", 0]], "the original stays available after Enter");
 	assert.deepEqual([payload?.id, payload?.tokens, payload?.text, payload?.diff],
-		["payload-changes", 0, "", { added: 0, removed: 3 }], "a deletion is still a finding");
+		["payload-changes", 0, "", { added: 0, removed: 2 }], "a deletion is still a finding");
 	assert.deepEqual(payload?.sections?.[0]?.changedLines, [{ type: "removed", text: "Write files" }]);
-	assert.deepEqual(snapshot.groups.at(-1)?.diff, { added: 0, removed: 6 });
+	assert.deepEqual(snapshot.groups.at(-1)?.diff, { added: 0, removed: 4 });
 	assert.equal(snapshot.groups.at(-1)?.totalTokens, 0);
 	assert.equal(messages?.children, undefined);
 	assert.equal(payload?.children, undefined);
@@ -472,13 +474,13 @@ test("payload changes form the last unattributed row and count only the lines th
 		"a payload removal does not stay in place");
 	const changes = payloadRow(snapshot);
 	assert.deepEqual(changes?.sections?.map((part) => [part.label, part.tokens, part.toolDeclaration === true]), [
-		["user message", 6, false],
+		["user message", 4, false],
 		["system message", 3, false],
 		["tool result", 0, false],
 		["edit_tool", 3, true],
 		["bash", 0, true],
 	], "one part per finding, in the guard's order");
-	assert.equal(changes?.tokens, 12);
+	assert.equal(changes?.tokens, 10);
 	assert.equal(changes?.children, undefined, "the row has no child rows");
 	assert.ok([changes, ...(changes?.sections ?? [])].every((part) => part?.requestOnly === undefined),
 		"payload changes are not request-only");
@@ -488,7 +490,7 @@ test("payload changes form the last unattributed row and count only the lines th
 	assert.deepEqual(modified?.changedLines, [
 		{ type: "removed", text: "old rule" }, { type: "added", text: "new rule!" },
 	]);
-	assert.equal(snapshot.groups.at(-1)?.totalTokens, (messagesRow(snapshot)?.tokens ?? 0) + 12,
+	assert.equal(snapshot.groups.at(-1)?.totalTokens, (messagesRow(snapshot)?.tokens ?? 0) + 10,
 		"payload changes count toward the group");
 	assert.equal(snapshot.totalTokens, snapshot.groups.reduce((sum, group) => sum + group.totalTokens, 0));
 });
@@ -564,18 +566,19 @@ function diffRows(item: InjectionItem | undefined): Array<[string, number, numbe
 		.map((entry) => [entry.id, entry.tokens, entry.diff?.added ?? 0, entry.diff?.removed ?? 0]);
 }
 
-test("unchanged Codemode and MCP Servers sections have no added tokens or editors", () => {
+test("unchanged Model, Codemode, and MCP Servers sections have no added tokens or editors", () => {
 	const session = SessionManager.inMemory("/tmp/project");
 	session.appendMessage({
 		role: "system", content: "", timestamp: 1,
 		sections: {
 			...SECTIONS,
+			model: "<model>\nYou are powered by the model mock.\n</model>",
 			codemode: "<codemode>\nScript tools\n</codemode>",
 			mcp_servers: "<mcp_servers>\nServer list\n</mcp_servers>",
 		},
 	});
 	const items = itemsById(buildInjectionsSnapshot(input(session, {})));
-	for (const name of ["codemode", "mcp_servers"]) {
+	for (const name of ["model", "codemode", "mcp_servers"]) {
 		const item = items.get(`base-prompt:section:${name}`);
 		assert.ok(item && item.tokens > 0);
 		assert.equal(item.diff, undefined);
@@ -601,17 +604,17 @@ test("pi's rows compare with pi's default prompt, so saved and request-only exte
 	});
 	const items = itemsById(snapshot);
 
-	// Shares round cumulatively, so the search line's 25 characters add 6 tokens to a 10-token default
+	// Shares round cumulatively, so the search line's 25 characters add 5 tokens to a 10-token default
 	assert.deepEqual(diffRows(items.get("base-prompt")), [
-		["base-prompt", 48, 28, 11],
-		["base-prompt:preamble", 7, 0, 0],
-		["base-prompt:available-tools", 16, 6, 0],
+		["base-prompt", 41, 23, 9],
+		["base-prompt:preamble", 5, 0, 0],
+		["base-prompt:available-tools", 15, 5, 0],
 		["base-prompt:current-dir", 6, 3, 0],
-		["base-prompt:guidelines", 7, 7, 0],
-		["base-prompt:section:fixture-review", 7, 7, 0],
+		["base-prompt:guidelines", 5, 5, 0],
+		["base-prompt:section:fixture-review", 5, 5, 0],
 		["base-prompt:section:fixture-added", 5, 5, 0],
-		["base-prompt:documentation", 0, 0, 7],
-		["base-prompt:section:fixture-obsolete", 0, 0, 4],
+		["base-prompt:documentation", 0, 0, 6],
+		["base-prompt:section:fixture-obsolete", 0, 0, 3],
 	], "saved extension text counts as added: the tool's lines and its own section");
 	assert.equal(items.get("base-prompt:section:fixture-obsolete")?.change, "deleted",
 		"a deleted extension section compares with the session, so its deletion stays visible");
@@ -664,25 +667,25 @@ test("system prompt rows split pi's prompt changes by source and count toward no
 	const webRow = web?.items.find((item) => item.diffOnly === true);
 	const unattributedRow = unattributed?.items.find((item) => item.diffOnly === true);
 
-	// Available Tools +6 and Guidelines +7 are the search tool's lines; the rest has no known source
+	// Available Tools +5 and Guidelines +5 are the search tool's lines; the rest has no known source
 	assert.deepEqual(web?.items.map((item) => item.id), ["tool:npm:web:search", "system-prompt:tool-source:npm:web"]);
-	assert.deepEqual([webRow?.tokens, webRow?.diffOnly, webRow?.diff, webRow?.requestOnly], [0, true, { added: 13,
+	assert.deepEqual([webRow?.tokens, webRow?.diffOnly, webRow?.diff, webRow?.requestOnly], [0, true, { added: 10,
 		removed: 0 }, undefined], "the extension's lines are saved");
 	const webParts = webRow?.sections?.map((section) => [section.label, section.text, section.diff, section.diffOnly]);
 	assert.deepEqual(webParts, [
-		["Tools", "\n- search: Search the web", { added: 6, removed: 0 }, true],
-		["Rules", "\n- Use search to verify claims", { added: 7, removed: 0 }, true],
+		["Tools", "\n- search: Search the web", { added: 5, removed: 0 }, true],
+		["Rules", "\n- Use search to verify claims", { added: 5, removed: 0 }, true],
 	]);
-	assert.deepEqual([unattributedRow?.diff, unattributedRow?.requestOnly], [{ added: 15, removed: 11 }, true]);
+	assert.deepEqual([unattributedRow?.diff, unattributedRow?.requestOnly], [{ added: 13, removed: 9 }, true]);
 	assert.equal(webRow?.savedChange, true);
 	assert.equal(unattributedRow?.savedChange, true, "the row combines saved and request-only changes");
 	assert.deepEqual(unattributedRow?.sections?.map((section) => [section.label, section.diff?.added,
 		section.diff?.removed, section.requestOnly === true]), [
 		["Current Dir", 3, 0, true],
-		["fixture-review", 7, 0, false],
+		["fixture-review", 5, 0, false],
 		["fixture-added", 5, 0, true],
-		["Docs", 0, 7, true],
-		["fixture-obsolete", 0, 4, true],
+		["Docs", 0, 6, true],
+		["fixture-obsolete", 0, 3, true],
 	]);
 
 	const prompt = items.get("base-prompt");
@@ -709,7 +712,7 @@ test("an extension's system prompt row is request-only when its lines differ fro
 	const web = snapshot.groups.find((group) => group.source.id === "tool-source:npm:web");
 	const row = web?.items.find((item) => item.diffOnly === true);
 
-	assert.deepEqual([row?.diff, row?.requestOnly], [{ added: 7, removed: 0 }, true],
+	assert.deepEqual([row?.diff, row?.requestOnly], [{ added: 5, removed: 0 }, true],
 		"the request dropped the snippet line the session keeps");
 	assert.deepEqual(row?.sections?.map((section) => section.label), ["Rules"]);
 });
@@ -730,8 +733,8 @@ test("system prompt rows hold guessed additions, and an unchanged prompt has non
 	const additions = itemsById(snapshot).get("base-prompt:additions");
 
 	assert.deepEqual(rows.map((row) => [row.source.label, row.diff, row.requestOnly]), [
-		["npm:web", { added: 9, removed: 0 }, undefined],
-		["unattributed", { added: (additions?.diff?.added ?? 0) - 9, removed: 0 }, undefined],
+		["npm:web", { added: 8, removed: 0 }, undefined],
+		["unattributed", { added: (additions?.diff?.added ?? 0) - 8, removed: 0 }, undefined],
 	], "the fallback compares the live prompt with itself, so nothing is request-only");
 	assert.deepEqual(rows[0]?.sections?.map((section) => [section.label, section.text.trim(), section.attribution]), [
 		["Extension Additions", "Search tips live in npm:web docs.", "guess"],
@@ -863,21 +866,21 @@ test("tool and message rows compare with the session; deletions remove the sessi
 	const messages = messagesRow(snapshot);
 
 	assert.deepEqual(messages?.sections?.map((part) => [part.label, part.change, part.tokens, part.diff]), [
-		["fixture-notes", undefined, 3, undefined],
-		["user", "deleted", 0, { added: 0, removed: 3 }],
-		["user", "modified", 5, { added: 1, removed: 0 }],
-		["fixture-add", "added", 3, { added: 3, removed: 0 }],
-	], "the modification reconciles with the 4-token session prompt");
-	assert.deepEqual(messages?.diff, { added: 4, removed: 3 }, "the row sums its messages' diffs");
+		["fixture-notes", undefined, 2, undefined],
+		["user", "deleted", 0, { added: 0, removed: 2 }],
+		["user", "modified", 4, { added: 1, removed: 0 }],
+		["fixture-add", "added", 2, { added: 2, removed: 0 }],
+	], "the modification reconciles with the 3-token session prompt");
+	assert.deepEqual(messages?.diff, { added: 3, removed: 2 }, "the row sums its messages' diffs");
 	const items = itemsById(snapshot);
 	const grepTokens = items.get("tool:unattributed:grep")?.tokens ?? 0;
 	assert.deepEqual(items.get("tool:unattributed:grep")?.diff, { added: grepTokens, removed: 0 });
-	assert.deepEqual(items.get("tool:builtin:bash")?.diff, { added: 0, removed: 13 });
+	assert.deepEqual(items.get("tool:builtin:bash")?.diff, { added: 0, removed: 20 });
 
 	const unattributed = snapshot.groups.find((group) => group.source.id === AGGREGATE_SOURCE_ID);
 	assert.deepEqual(unattributed?.items.map((item) => item.id), ["tool:unattributed:grep", "messages"],
 		"an unregistered tool joins unattributed");
-	assert.deepEqual(unattributed?.diff, { added: grepTokens + 4, removed: 3 });
+	assert.deepEqual(unattributed?.diff, { added: grepTokens + 3, removed: 2 });
 });
 
 test("a payload change compares its added lines with the captured request's removed lines", () => {
@@ -899,11 +902,11 @@ test("a payload change compares its added lines with the captured request's remo
 
 	assert.deepEqual(changes?.sections?.map((part) => [part.label, part.tokens, part.diff]), [
 		["system message", 3, { added: 2, removed: 1 }],
-		["user message", 4, { added: 4, removed: 0 }],
-		["bash", 0, { added: 0, removed: 3 }],
+		["user message", 3, { added: 3, removed: 0 }],
+		["bash", 0, { added: 0, removed: 2 }],
 	]);
-	assert.deepEqual(changes?.diff, { added: 6, removed: 4 });
-	assert.deepEqual(snapshot.groups.at(-1)?.diff, { added: 6, removed: 4 });
+	assert.deepEqual(changes?.diff, { added: 5, removed: 3 });
+	assert.deepEqual(snapshot.groups.at(-1)?.diff, { added: 5, removed: 3 });
 });
 
 test("a forced prompt without sections compares with pi's whole default prompt", () => {
@@ -923,7 +926,10 @@ test("a forced prompt without sections compares with pi's whole default prompt",
 		"Pi documentation lives here.",
 		"/tmp/project",
 	].join("\n");
-	assert.deepEqual(prompt?.diff, { added: prompt?.tokens, removed: Math.ceil(defaultText.length / 4) });
+	// The texts share only two spaces and a period, one token on each side after rounding
+	assert.deepEqual(prompt?.diff, {
+		added: textTokens(forced, "generic") - 1, removed: textTokens(defaultText, "generic") - 1,
+	});
 });
 
 test("a branch with no recorded system state and the fallback compare with pi's default prompt", () => {
@@ -944,9 +950,66 @@ test("a branch with no recorded system state and the fallback compare with pi's 
 
 	for (const snapshot of [fromBranch, fallback]) {
 		const items = itemsById(snapshot);
-		assert.deepEqual(items.get("base-prompt:available-tools")?.diff, { added: 6, removed: 0 });
+		assert.deepEqual(items.get("base-prompt:available-tools")?.diff, { added: 5, removed: 0 });
 		assert.equal(items.get("base-prompt:current-dir")?.diff, undefined);
 		assert.equal(items.get("tool:npm:web:search")?.diff, undefined);
-		assert.deepEqual(snapshot.groups[0]?.diff, { added: 6, removed: 0 });
+		assert.deepEqual(snapshot.groups[0]?.diff, { added: 5, removed: 0 });
+	}
+});
+
+test("the model a request went to selects the token rates of every row", () => {
+	const session = createExtensionSession();
+	const claude = { provider: "anthropic", api: "anthropic-messages", id: "claude-test" };
+	const changes = { conversation: [{ type: "added" as const, message: user("added user text"), attribution: {} }] };
+	const findings: GuardFinding[] = [{
+		type: "payload-change", change: "added", part: "user", lines: [{ type: "added", text: "payload text" }],
+	}];
+	/** Item, message, and payload estimates of one composition, with the prompt diff's reconciled side. */
+	const estimates = (extra: Partial<RequestSnapshot>, nextRequestModel?: InjectionsInput["nextRequestModel"]) => {
+		const snapshot = buildInjectionsSnapshot({
+			...input(session, changes, extra), allTools: [...BUILTIN_TOOLS, SEARCH_INFO], nextRequestModel,
+		});
+		const prompt = itemsById(snapshot).get("base-prompt");
+		assert.ok((prompt?.diff?.added ?? 0) <= (prompt?.tokens ?? 0));
+		assert.equal(prompt?.tokens, prompt?.children?.reduce((sum, child) => sum + child.tokens, 0));
+
+		return {
+			prompt: prompt?.tokens,
+			message: messagesRow(snapshot)?.sections?.at(-1)?.tokens,
+			payload: payloadRow(snapshot)?.tokens,
+		};
+	};
+	const expected = (family: ModelFamily, prompt: number | undefined, payload = true) => ({
+		prompt, message: textTokens("added user text", family),
+		payload: payload ? textTokens("payload text", family) : undefined,
+	});
+	const complete = (model: string): Partial<RequestSnapshot> => ({
+		guard: { status: "complete", dispatch: { provider: "any", api: "any", model }, findings },
+	});
+
+	const anthropic = estimates(complete("claude-test"));
+	const generic = estimates(complete("qwen-test"), claude);
+	assert.deepEqual(anthropic, expected("anthropic", anthropic.prompt));
+	assert.deepEqual(generic, expected("generic", generic.prompt), "the dispatched model wins over the next one");
+	assert.ok((anthropic.prompt ?? 0) > (generic.prompt ?? 0));
+	assert.deepEqual(estimates({ guard: { status: "pending" } }, claude), expected("anthropic", anthropic.prompt, false),
+		"without a dispatch, as for a probe, the next request's model applies");
+});
+
+test("both views estimate the prompt and tools alike for the same model", () => {
+	const session = createExtensionSession();
+	const allTools = [...BUILTIN_TOOLS, SEARCH_INFO];
+	const models = [["claude-test", "anthropic"], ["gpt-test", "openai"], ["other", "generic"]] as const;
+	for (const [id, modelFamily] of models) {
+		const injections = itemsById(buildInjectionsSnapshot({
+			...input(session), allTools, nextRequestModel: { provider: "any", api: "any", id },
+		}));
+		const usage = itemsById(buildUsageSnapshot({
+			messages: session.buildSessionProjection().messages, systemPrompt: "live prompt",
+			options: { cwd: "/tmp/project" }, allTools, activeToolNames: ["read"], modelFamily,
+		}));
+		assert.ok(usage.size > 0);
+		for (const [itemId, item] of usage)
+			assert.equal(injections.get(itemId)?.tokens, item.tokens, `${id}: ${itemId}`);
 	}
 });

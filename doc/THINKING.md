@@ -26,7 +26,7 @@ Preview redaction does not add `textSignature` to the signature-size proxy below
 The estimator accounts for thinking once per assistant message. It computes:
 
 ```text
-visibleTokens  = ceil(sum(visible thinking chars) / 4)
+visibleTokens  = estimated tokens of all visible thinking text
 reportedTokens = finite non-negative usage.reasoning, when present
 countedTokens  = max(visibleTokens, reportedTokens ?? 0)
 signatureChars = sum(thinkingSignature chars + thoughtSignature chars)
@@ -55,7 +55,8 @@ into the view model. It is attached once to the first thinking preview entry,
 or to an empty assistant entry when the message has encoded reasoning but no
 visible thinking block.
 
-For messages with multiple visible thinking blocks, chars/4 rounding is pooled
+Visible text uses the [character class rates](architecture/estimation.md#rates).
+For messages with multiple visible thinking blocks, rounding is pooled
 across the message and then allocated back to the individual preview entries.
 
 ## OpenAI Completions counts visible thinking only

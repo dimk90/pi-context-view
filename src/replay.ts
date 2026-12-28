@@ -17,6 +17,7 @@ import {
 import { buildSnapshot, type InjectionItem, type InjectionSnapshot, type RequestChange } from "./model.ts";
 import type { PromptSourceSlice } from "./prompt-additions.ts";
 import type { RequestMessage, SystemChange } from "./snapshot.ts";
+import type { ModelFamily } from "./token-estimate.ts";
 import { type SystemMessage, systemMessageText } from "./transcript.ts";
 
 /** Inputs for an on-demand pi-native prompt/tool fallback without recorded system state. */
@@ -30,6 +31,8 @@ export interface NativeSnapshotInput {
 	promptSources?: readonly PromptSourceSlice[];
 	/** Forced prompt of the request, measured instead of the prompt; tool changes still apply. */
 	forcedPrompt?: string;
+	/** Model family whose token rates apply; omitted uses the generic rates. */
+	modelFamily?: ModelFamily;
 }
 
 /** Inputs for Usage's branch-local prompt/tool estimate. */
@@ -51,7 +54,7 @@ export interface RequestSystemState {
 
 /** Build a view-local pi-native fallback without starting a capture; the tools Pi hides are left out and counted. */
 export function buildNativeSnapshot(input: NativeSnapshotInput): InjectionSnapshot {
-	const options = copyPromptOptions(input.options);
+	const options = { ...copyPromptOptions(input.options), modelFamily: input.modelFamily };
 	const tools = splitHiddenTools(captureActiveTools(input.allTools, input.activeToolNames, input.options),
 		input.options.hiddenTools);
 	const prompt = input.forcedPrompt ?? input.systemPrompt;
@@ -77,7 +80,7 @@ export function buildUsageSnapshot(input: UsageSnapshotInput): InjectionSnapshot
 	const request = applySystemChanges(base, input.systemChanges ?? []);
 	const declarations = splitHiddenTools(request.declarations, input.options.hiddenTools);
 	const tools = replayedToolSlices(request.state, declarations.declared, input.allTools);
-	const options = copyPromptOptions(input.options);
+	const options = { ...copyPromptOptions(input.options), modelFamily: input.modelFamily };
 	const items = analyzeSystemPrompt(forced ?? systemMessageText(request.state), {
 		...options,
 		// Current loader overrides are not evidence of what this branch recorded

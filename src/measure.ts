@@ -38,6 +38,7 @@ import {
 	type LocatedPromptBlock,
 	type PromptSection,
 } from "./prompt-blocks.ts";
+import { characterWeights, type ModelFamily, sumWeights, textTokens, weightTokens } from "./token-estimate.ts";
 
 /** Tool-preview names of a tool's prompt lines: the System Prompt part that holds them. */
 const AVAILABLE_TOOLS_LABEL = `${SYSTEM_PROMPT_LABEL} › ${AVAILABLE_TOOLS_BLOCK.label}`;
@@ -63,6 +64,7 @@ const SECTION_PARTS: Readonly<Record<string, { id: string; label: string }>> = {
 	addendum: { id: "base-prompt:appended", label: "Addendum" },
 	cwd: { id: "base-prompt:current-dir", label: "Current Dir" },
 	project_context: { id: "base-prompt:context-files", label: INSTRUCTION_FILES_LABEL },
+	model: { id: "base-prompt:section:model", label: "Model" },
 	codemode: { id: "base-prompt:section:codemode", label: "Codemode" },
 	mcp_servers: { id: "base-prompt:section:mcp_servers", label: "MCP Servers" },
 	skills: { id: "base-prompt:skills", label: SKILLS_LABEL },
@@ -95,6 +97,8 @@ export interface PromptOptionsSlice {
 	customPrompt?: string;
 	/** Custom section bodies, including overrides of Pi's named sections. */
 	sections?: Record<string, string>;
+	/** Model family whose token rates apply; omitted uses the generic rates. */
+	modelFamily?: ModelFamily;
 }
 
 /** One active tool as it contributes to the initial context. */
@@ -147,6 +151,7 @@ export function analyzeSystemPrompt(
 	additions: PromptAdditionOptions = {},
 	changes: PromptChanges = {},
 ): InjectionItem[] {
+	const family = options.modelFamily ?? "generic";
 	const names = new Set<string>();
 	const sections = (changes.replayed === undefined
 		? findPromptSections(systemPrompt)
@@ -158,10 +163,10 @@ export function analyzeSystemPrompt(
 		return true;
 	});
 	if (sections.length === 0 && changes.replayed === undefined) {
-		return analyzeForcedPrompt(systemPrompt, tools, additions.sources ?? []);
+		return analyzeForcedPrompt(systemPrompt, tools, additions.sources ?? [], family);
 	}
 
-	return analyzePromptSections(systemPrompt, sections, options, tools, additions, changes);
+	return analyzePromptSections(systemPrompt, sections, options, tools, additions, changes, family);
 }
 
 /**
@@ -207,10 +212,11 @@ function analyzeForcedPrompt(
 	prompt: string,
 	tools: ToolSlice[],
 	roster: readonly ExtensionProvenance[],
+	family: ModelFamily,
 ): InjectionItem[] {
 	const items: InjectionItem[] = [];
-	measureTools(prompt, tools, items, [], [], roster);
-	items.unshift(createSystemPromptItem([{ ...PREAMBLE_BLOCK, kind: "base-prompt", text: prompt }]));
+	measureTools(prompt, tools, items, [], [], roster, family);
+	items.unshift(createSystemPromptItem([{ ...PREAMBLE_BLOCK, kind: "base-prompt", text: prompt }], family));
 
 	return items;
 }
@@ -223,6 +229,7 @@ function analyzePromptSections(
 	tools: ToolSlice[],
 	additions: PromptAdditionOptions,
 	changes: PromptChanges,
+	family: ModelFamily,
 ): InjectionItem[] {
 	const items: InjectionItem[] = [];
 	const parts: PromptPart[] = [];
@@ -232,7 +239,7 @@ function analyzePromptSections(
 		.filter((block) => !sections.some((section) => SECTION_PARTS[section.name]?.id === block.id)
 			&& !changes.deleted?.some((section) => SECTION_PARTS[section.name]?.id === block.id))
 		.map((block) => block.id) : [];
-	const lines = measureTools(prompt, tools, items, droppedIds, blocks, additions.sources ?? []);
+	const lines = measureTools(prompt, tools, items, droppedIds, blocks, additions.sources ?? [], family);
 	const preambleEnd = sections[0]?.start ?? prompt.length;
 	appendPromptPart(parts, { ...PREAMBLE_BLOCK, change: changes.sections?.get("preamble") },
 		prompt.slice(0, preambleEnd).trimEnd());
@@ -246,7 +253,7 @@ function analyzePromptSections(
 	for (const section of sections) {
 		const body = prompt.slice(section.body.start + 1, section.body.end);
 		const change = changes.sections?.get(section.name);
-		if (measureGeneratedSection(section.name, body, options, items, change))
+		if (measureGeneratedSection(section.name, body, options, items, change, family))
 			continue;
 		parts.push({
 			...measureSectionPart(prompt, section, lines.rendered,
@@ -267,7 +274,7 @@ function analyzePromptSections(
 	if (extensionAdditions !== undefined) {
 		parts.push({ ...EXTENSION_ADDITIONS_BLOCK, kind: "prompt-addition", ...extensionAdditions });
 	}
-	items.unshift(createSystemPromptItem(parts));
+	items.unshift(createSystemPromptItem(parts, family));
 
 	return items;
 }
@@ -323,12 +330,13 @@ function measureGeneratedSection(
 	options: PromptOptionsSlice,
 	items: InjectionItem[],
 	change: RequestChange | undefined,
+	family: ModelFamily,
 ): boolean {
 	if (options.sections?.[name])
 		return false;
 	if (name === "project_context" && body.includes("<project_instructions path=")) {
 		const before = items.length;
-		measureContextFiles(body, options.homeDir, items);
+		measureContextFiles(body, options.homeDir, items, family);
 		if (change !== undefined && items.length > before)
 			items[items.length - 1] = { ...items[items.length - 1], change };
 		return true;
@@ -343,8 +351,10 @@ function measureGeneratedSection(
 		if (skills.length === 0)
 			return false;
 
-		const children = skills.map((skill) => createItem(`skill:${skill.name}`, "skills", PI_SOURCE, skill.name,
-			[skill.name, skill.description, skill.filePath].join("\n"))).sort((a, b) => b.tokens - a.tokens);
+		const children = skills.map((skill) => {
+			const text = [skill.name, skill.description, skill.filePath].join("\n");
+			return createItem(`skill:${skill.name}`, "skills", PI_SOURCE, skill.name, text, textTokens(text, family));
+		}).sort((a, b) => b.tokens - a.tokens);
 		const label = `${SKILLS_LABEL} (${children.length})`;
 		const aggregate = createAggregateItem("skills", "skills", PI_SOURCE, label, children);
 		items.push(change === undefined ? aggregate : { ...aggregate, change });
@@ -398,16 +408,6 @@ function appendAnnotatedLine(
 	lines.text += text;
 }
 
-/** Same chars/4 heuristic pi's estimateTokens uses for text content. */
-export function textTokens(text: string): number {
-	return charTokens(text.length);
-}
-
-/** Token estimate for an already known character count. */
-export function charTokens(chars: number): number {
-	return Math.ceil(chars / 4);
-}
-
 /** Where extension tools' prompt lines ended up: rendered into pi's blocks, or dropped with them. */
 interface ToolPromptLines {
 	/** Rendered lines, annotated on the System Prompt part that counts them. */
@@ -432,6 +432,7 @@ function measureTools(
 	droppedPartIds: readonly string[],
 	blocks: readonly LocatedPromptBlock[],
 	roster: readonly ExtensionProvenance[],
+	family: ModelFamily,
 ): ToolPromptLines {
 	const claimedGuidelines = new Set(piOwnedGuidelines(tools.filter((tool) => tool.change !== "deleted")));
 	const rendered: InjectedSpan[] = [];
@@ -439,7 +440,7 @@ function measureTools(
 	const builtinChildren: InjectionItem[] = [];
 	for (const tool of tools) {
 		if (tool.change === "deleted") {
-			const deleted = createDeletedToolItem(tool, toolSource(tool, roster));
+			const deleted = createDeletedToolItem(tool, toolSource(tool, roster), family);
 			if (tool.source === "builtin")
 				builtinChildren.push(deleted);
 			else
@@ -458,16 +459,16 @@ function measureTools(
 		// A tool counts only its definition; its rendered lines count in System Prompt
 		const sections = [...promptLineSections(lines, droppedLines, renderedLines), definition];
 		if (tool.source === "builtin") {
-			builtinChildren.push(withChange(createToolItem(`tool:builtin:${tool.name}`, PI_SOURCE, tool.name, sections),
-				tool.change));
+			const item = createToolItem(`tool:builtin:${tool.name}`, PI_SOURCE, tool.name, sections, family);
+			builtinChildren.push(withChange(item, tool.change));
 			continue;
 		}
 
 		const owner: InjectedOwner = { source: toolSource(tool, roster), tool: tool.name };
 		collectDroppedLines(dropped, droppedLines, owner);
 		rendered.push(...renderedLines.map(({ line, span }) => ({ ...span, ...owner, partId: line.partId })));
-		items.push(withChange(createToolItem(`tool:${tool.source}:${tool.name}`, owner.source, tool.name, sections),
-			tool.change));
+		const item = createToolItem(`tool:${tool.source}:${tool.name}`, owner.source, tool.name, sections, family);
+		items.push(withChange(item, tool.change));
 	}
 	if (builtinChildren.length > 0) {
 		builtinChildren.sort((a, b) => b.tokens - a.tokens);
@@ -484,11 +485,11 @@ function measureTools(
  * A tool the request deleted: its session definition only, for the preview, at
  * 0 tokens. Its prompt lines stay with whatever text still holds them.
  */
-function createDeletedToolItem(tool: ToolSlice, source: InjectionSource): InjectionItem {
+function createDeletedToolItem(tool: ToolSlice, source: InjectionSource, family: ModelFamily): InjectionItem {
 	const id = tool.source === "builtin" ? `tool:builtin:${tool.name}` : `tool:${tool.source}:${tool.name}`;
 	const definition: SectionDraft = { ...createDefinitionSection(tool), change: "deleted" };
 
-	return { ...createToolItem(id, source, tool.name, [definition]), change: "deleted" };
+	return { ...createToolItem(id, source, tool.name, [definition], family), change: "deleted" };
 }
 
 /**
@@ -716,7 +717,12 @@ function claimGuidelines(tool: ToolSlice, claimed: Set<string>): string[] {
  * child of one Instruction Files aggregate, without counting the XML transport
  * scaffolding. Paths come from the captured records, not today's loader.
  */
-function measureContextFiles(body: string, homeDir: string | undefined, items: InjectionItem[]): void {
+function measureContextFiles(
+	body: string,
+	homeDir: string | undefined,
+	items: InjectionItem[],
+	family: ModelFamily,
+): void {
 	const children: InjectionItem[] = [];
 	for (const match of body.matchAll(/<project_instructions path="([^"]+)">/g)) {
 		const filePath = match[1];
@@ -729,6 +735,7 @@ function measureContextFiles(body: string, homeDir: string | undefined, items: I
 			PI_SOURCE,
 			abbreviateHome(filePath, homeDir),
 			content,
+			textTokens(content, family),
 		));
 	}
 	children.sort((a, b) => b.tokens - a.tokens);
@@ -775,9 +782,10 @@ function appendPromptPart(
  * the item text and take cumulative shares of its estimate, so children break the
  * item down without adding tokens. A prompt with one part stays undivided.
  */
-function createSystemPromptItem(parts: readonly PromptPart[]): InjectionItem {
+function createSystemPromptItem(parts: readonly PromptPart[], family: ModelFamily): InjectionItem {
 	const text = countedText(parts);
-	const item = createItem(SYSTEM_PROMPT_ITEM_ID, "base-prompt", PI_SOURCE, SYSTEM_PROMPT_LABEL, text);
+	const tokens = textTokens(text, family);
+	const item = createItem(SYSTEM_PROMPT_ITEM_ID, "base-prompt", PI_SOURCE, SYSTEM_PROMPT_LABEL, text, tokens);
 	if (parts.length === 0)
 		return item;
 	if (parts.length === 1 && parts[0].id === PREAMBLE_BLOCK.id && parts[0].change !== "deleted") {
@@ -791,15 +799,14 @@ function createSystemPromptItem(parts: readonly PromptPart[]): InjectionItem {
 		moved: part.moved,
 		...changeField(part.change),
 		injectedReferences: part.injectedReferences,
-	})));
+	})), family);
 
 	return {
 		...item,
 		sections,
 		children: parts.map((part, index) => ({
-			...createItem(part.id, part.kind, PI_SOURCE, part.label, part.text),
+			...createItem(part.id, part.kind, PI_SOURCE, part.label, part.text, sections[index]?.tokens ?? 0),
 			chars: isUncounted(part) ? 0 : part.text.length,
-			tokens: sections[index]?.tokens ?? 0,
 			dropped: part.dropped,
 			moved: part.moved,
 			...changeField(part.change),
@@ -808,13 +815,14 @@ function createSystemPromptItem(parts: readonly PromptPart[]): InjectionItem {
 	};
 }
 
-/** Build an InjectionItem with derived char/token sizes. */
+/** Build an InjectionItem with its text's size and the given estimate. */
 function createItem(
 	id: string,
 	kind: InjectionKind,
 	source: InjectionSource,
 	label: string,
 	text: string,
+	tokens: number,
 ): InjectionItem {
 	return {
 		id,
@@ -822,7 +830,7 @@ function createItem(
 		source,
 		label,
 		chars: text.length,
-		tokens: textTokens(text),
+		tokens,
 		text,
 	};
 }
@@ -832,10 +840,15 @@ function createToolItem(
 	id: string,
 	source: InjectionSource,
 	label: string,
-	sections: SectionDraft[],
+	drafts: SectionDraft[],
+	family: ModelFamily,
 ): InjectionItem {
-	const text = countedText(sections);
-	return { ...createItem(id, "tool", source, label, text), sections: allocateSectionTokens(sections) };
+	const text = countedText(drafts);
+	const sections = allocateSectionTokens(drafts, family);
+	// Section shares sum to the estimate of the whole text
+	const tokens = sections.reduce((sum, section) => sum + section.tokens, 0);
+
+	return { ...createItem(id, "tool", source, label, text, tokens), sections };
 }
 
 /** Text an item counts: everything but dropped, deleted, and elsewhere-counted parts. */
@@ -865,16 +878,20 @@ function isUncounted(part: UncountablePart): boolean {
  * the item total. A dropped, deleted, or elsewhere-counted section reads 0
  * tokens and leaves the shares of the counted sections unchanged.
  */
-function allocateSectionTokens(sections: SectionDraft[]): InjectionSection[] {
-	let chars = 0;
+function allocateSectionTokens(sections: SectionDraft[], family: ModelFamily): InjectionSection[] {
+	// Weigh the joined text, so an encoded run across sections keeps its rate
+	const weights = characterWeights(countedText(sections), family);
+	let offset = 0;
+	let weight = 0;
 	let allocated = 0;
 
 	return sections.map((section) => {
 		if (isUncounted(section))
 			return { ...section, tokens: 0 };
-		chars += section.text.length;
+		weight += sumWeights(weights, offset, offset + section.text.length);
+		offset += section.text.length;
 
-		const cumulative = charTokens(chars);
+		const cumulative = weightTokens(weight);
 		const tokens = cumulative - allocated;
 		allocated = cumulative;
 
@@ -897,10 +914,12 @@ function createAggregateItem(
 	label: string,
 	children: InjectionItem[],
 ): InjectionItem {
+	const text = children.map((child) => child.text).join(CHILD_SEPARATOR);
+	const tokens = children.reduce((sum, child) => sum + child.tokens, 0);
+
 	return {
-		...createItem(id, kind, source, label, children.map((child) => child.text).join(CHILD_SEPARATOR)),
+		...createItem(id, kind, source, label, text, tokens),
 		chars: children.reduce((sum, child) => sum + child.chars, 0),
-		tokens: children.reduce((sum, child) => sum + child.tokens, 0),
 		sections: children.map((child, index) =>
 			childSection(child, index === 0 ? "" : CHILD_SEPARATOR)
 		),

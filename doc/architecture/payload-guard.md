@@ -47,6 +47,14 @@ not `turnIndex`.
   streaming still produces an assistant message naming the model.
 - A provider-level retry (`retry.provider.maxRetries`) resends the same payload
   without repeating `before_provider_request`.
+- Anthropic's strict-tools fallback does repeat it. When the API rejects strict
+  tools with a 400 error, Pi rebuilds the payload with non-strict tools and
+  sends it within the same request, without a new capture. The first payload is
+  already paired, so the second is ignored. Pi's own change affects only
+  schemas and `strict` flags, which are not compared. If an earlier
+  handler edits the second payload differently, that edit is missed. A
+  `schema_enforcement_failed` reply (since Pi 1.11.0) leads to an agent-level
+  retry instead.
 - A capture can end without a payload, as a standard silent probe does
   ([what a probe run reaches](probe.md#what-a-probe-run-reaches)), or when a
   provider does not call `onPayload`. A new capture or the run's

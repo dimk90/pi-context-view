@@ -11,7 +11,8 @@ layers, the module boundaries, and the required invariants.
 | [architecture/payload-guard.md](architecture/payload-guard.md) | Payload pairing, dispatch confirmation, parsers, tool and message channels, Pi's own adjustments   |
 | [architecture/views.md](architecture/views.md)                 | Injections and Usage on snapshots, the differences between them, the one-request limitation        |
 | [architecture/probe.md](architecture/probe.md)                 | Silent probe: trigger, lifecycle, run identity, probe messages, preconditions, side effects        |
-| [architecture/measurement.md](architecture/measurement.md)     | Token estimates and diffs, prompt parts, tool ownership, prompt additions, totals                  |
+| [architecture/estimation.md](architecture/estimation.md)       | Token estimates: character classes, rates, measurements, overhead, known limits                    |
+| [architecture/measurement.md](architecture/measurement.md)     | Token diffs, prompt parts, tool ownership, prompt additions, totals                                |
 | [architecture/privacy.md](architecture/privacy.md)             | Raw content, images, signatures, persisted records; configuration loading and writes               |
 | [architecture/validation.md](architecture/validation.md)       | Test harness, fixtures, validation matrix, lifecycle smoke tests, rechecks after a Pi upgrade      |
 
@@ -176,7 +177,8 @@ flowchart TD
 | `src/probe/token.ts`         | Carry the probe token through the async context of this extension's own send.                                 |
 | `src/pi-version.ts`          | Check the running Pi version against the oldest supported release.                                            |
 | `src/injections.ts`          | Rebuild the latest snapshot's baseline; measure it with marked changes, token diffs, and guard findings.      |
-| `src/token-diff.ts`          | Compare two texts word by word; turn changed characters into token diffs and word runs for previews.          |
+| `src/token-estimate.ts`      | Estimate tokens by character class and model family; weigh parts of a text for splits and diffs.              |
+| `src/token-diff.ts`          | Compare two texts word by word; turn changed words into token diffs and word runs for previews.               |
 | `src/system-prompt-rows.ts`  | Split prompt diffs into uncounted rows by source; name saved-line editors without guessing request editors.    |
 | `src/projection.ts`          | Rebuild filtered projections; apply the latest snapshot's conversation and fresh system changes for Usage.    |
 | `src/replay.ts`              | Replay recorded system state and changes; Usage prompt/tools and the live fallback.                           |
