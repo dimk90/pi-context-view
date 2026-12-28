@@ -10,6 +10,7 @@ import {
 } from "../src/config.ts";
 import type { InjectionSnapshot, InjectionItem, UsageCategory } from "../src/model.ts";
 import { type ModelIdentity, resolveNextRequestModel } from "../src/model-identity.ts";
+import { textTokens } from "../src/token-estimate.ts";
 import { collectPreviewEntries, computeUsage, toReportedUsage } from "../src/usage.ts";
 
 /** Minimal measured item fixture. */
@@ -95,16 +96,28 @@ function assistantMessage(): ContextEvent["messages"][number] {
 	};
 }
 
+/** Compaction summary as pi's LLM transform sends it. */
+function compactionText(summary: string): string {
+	return "The conversation history before this point was compacted into the following summary:\n\n"
+		+ `<summary>\n${summary}\n</summary>`;
+}
+
+/** Branch summary as pi's LLM transform sends it. */
+function branchText(summary: string): string {
+	return "The following is a summary of a branch that this conversation came back from:\n\n"
+		+ `<summary>\n${summary}</summary>`;
+}
+
 /** Session fixture exercising every message-backed usage category. */
 function sessionMessages(): ContextEvent["messages"] {
 	return [
-		{ role: "user", content: "12345678", timestamp: 1 },
+		{ role: "user", content: "abcdefgh", timestamp: 1 },
 		assistantMessage(),
 		{
 			role: "toolResult",
 			toolCallId: "call",
 			toolName: "read",
-			content: [{ type: "text", text: "12345678" }],
+			content: [{ type: "text", text: "abcdefgh" }],
 			isError: false,
 			timestamp: 3,
 		},
@@ -172,9 +185,10 @@ test("computeUsage classifies snapshot components and live session messages with
 	assert.equal(category(usage.categories, "user-messages").tokens, 2);
 	assert.equal(category(usage.categories, "assistant-messages").tokens, 1);
 	assert.equal(category(usage.categories, "assistant-thinking").tokens, 2);
-	assert.equal(category(usage.categories, "tool-calls").tokens, 4);
-	assert.equal(category(usage.categories, "tool-output").tokens, 8);
+	assert.equal(category(usage.categories, "tool-calls").tokens, textTokens('read{"path":"x"}', "generic"));
 	assert.equal(category(usage.categories, "tool-result:read").tokens, 2);
+	assert.equal(category(usage.categories, "tool-output").tokens,
+		2 + category(usage.categories, "bash-executions").tokens);
 	assert.equal(findCategory(usage.categories, "tool-results"), undefined);
 	// Extensions holds injected messages by customType; prompt additions count in System Prompt
 	assert.equal(category(usage.categories, "extensions").tokens, 1);
@@ -183,8 +197,10 @@ test("computeUsage classifies snapshot components and live session messages with
 		[["marker", 1]],
 	);
 	// Bash and summary estimates cover pi's LLM-transform text, not just command/output/summary
-	assert.equal(category(usage.categories, "bash-executions").tokens, 6);
-	assert.equal(category(usage.categories, "compacted-data").tokens, 55);
+	assert.equal(category(usage.categories, "bash-executions").tokens,
+		textTokens("Ran `ls`\n```\n123456\n```", "generic"));
+	assert.equal(category(usage.categories, "compacted-data").tokens,
+		textTokens(compactionText("abcdefgh"), "generic") + textTokens(branchText("abcd"), "generic"));
 	assert.equal(usage.estimatedTokens, usage.categories.reduce((sum, entry) => sum + entry.tokens, 0));
 	assert.equal(usage.modelLabel, "test-model");
 	assert.equal(usage.computedAt.toISOString(), "2026-07-11T13:00:00.000Z");
@@ -298,7 +314,7 @@ test("computeUsage drops empty categories and aggregates duplicate tool/custom m
 			role: "toolResult",
 			toolCallId: "one",
 			toolName: "read",
-			content: [{ type: "text", text: "1234" }],
+			content: [{ type: "text", text: "abcd" }],
 			isError: false,
 			timestamp: 1,
 		},
@@ -306,12 +322,12 @@ test("computeUsage drops empty categories and aggregates duplicate tool/custom m
 			role: "toolResult",
 			toolCallId: "two",
 			toolName: "read",
-			content: [{ type: "text", text: "12345678" }],
+			content: [{ type: "text", text: "abcdefgh" }],
 			isError: false,
 			timestamp: 2,
 		},
-		{ role: "custom", customType: "marker", content: "1234", display: false, timestamp: 3 },
-		{ role: "custom", customType: "marker", content: "12345678", display: true, timestamp: 4 },
+		{ role: "custom", customType: "marker", content: "abcd", display: false, timestamp: 3 },
+		{ role: "custom", customType: "marker", content: "abcdefgh", display: true, timestamp: 4 },
 	];
 	const usage = computeUsage({ snapshot: snapshot(), messages });
 
@@ -447,24 +463,26 @@ test("computeUsage counts pi's LLM-transform text for bash executions and summar
 
 	// "Ran `ls`" plus output fences or "(no output)", cancellation, exit code, and truncation notice
 	const bash = category(usage.categories, "bash-executions");
-	assert.deepEqual(bash.entries?.map((entry) => [entry.timestamp, entry.tokens]), [
-		[1, 6],
-		[2, 5],
-		[3, 12],
-		[4, 12],
-		[5, 18],
-	]);
-	assert.equal(bash.tokens, 53);
+	const bashTexts = [
+		"Ran `ls`\n```\n123456\n```",
+		"Ran `ls`\n(no output)",
+		"Ran `ls`\n```\nerr\n```\n\nCommand exited with code 2",
+		"Ran `ls`\n```\npartial\n```\n\n(command cancelled)",
+		"Ran `ls`\n```\n12345678\n```\n\n[Output truncated. Full output: /tmp/out.txt]",
+	];
+	assert.deepEqual(bash.entries?.map((entry) => [entry.timestamp, entry.tokens]),
+		bashTexts.map((text, index) => [index + 1, textTokens(text, "generic")]));
+	assert.equal(bash.tokens, bash.entries?.reduce((sum, entry) => sum + entry.tokens, 0));
 	// `!!` bash executions never reach the provider and are excluded entirely
 	assert.ok(!bash.entries?.some((entry) => entry.text.includes("hidden")));
 
-	// Summary prefix plus <summary> tags: 96 + 8 + 11 and 89 + 4 + 10 characters
+	// The estimate covers the summary prefix and the <summary> tags
 	const compacted = category(usage.categories, "compacted-data");
 	assert.deepEqual(compacted.entries?.map((entry) => [...entry.breadcrumb, entry.tokens]), [
-		["compaction", 29],
-		["branch", 26],
+		["compaction", textTokens(compactionText("abcdefgh"), "generic")],
+		["branch", textTokens(branchText("abcd"), "generic")],
 	]);
-	assert.equal(compacted.tokens, 55);
+	assert.equal(compacted.tokens, compacted.entries?.reduce((sum, entry) => sum + entry.tokens, 0));
 	// Previews still show only the bare summary text, without the transform wrapper
 	assert.deepEqual(compacted.entries?.map((entry) => entry.text), ["abcdefgh", "abcd"]);
 });
@@ -494,7 +512,7 @@ test("computeUsage uses provider reasoning per message and keeps signature estim
 			...base,
 			timestamp: 20,
 			content: [
-				{ type: "thinking", thinking: "12345678", thinkingSignature: "123456789" },
+				{ type: "thinking", thinking: "abcdefgh", thinkingSignature: "123456789" },
 				{
 					type: "toolCall",
 					id: "fallback-call",
@@ -507,7 +525,7 @@ test("computeUsage uses provider reasoning per message and keeps signature estim
 		{
 			...base,
 			timestamp: 30,
-			content: [{ type: "thinking", thinking: "1234567890123456", thinkingSignature: "blob" }],
+			content: [{ type: "thinking", thinking: "abcdefghijklmnop", thinkingSignature: "blob" }],
 			usage: { ...base.usage, reasoning: 2 },
 		},
 		{
@@ -522,13 +540,13 @@ test("computeUsage uses provider reasoning per message and keeps signature estim
 	const thinking = category(usage.categories, "assistant-thinking");
 	const entries = thinking.entries ?? [];
 
-	// Per-message totals are max(visible chars/4, reported reasoning): 11 + 2 + 4 + 6
-	assert.equal(thinking.tokens, 23);
+	// Per-message totals are max(visible estimate, reported reasoning): 11 + 2 + 3 + 6
+	assert.equal(thinking.tokens, 22);
 	assert.equal(thinking.tokens, entries.reduce((sum, entry) => sum + entry.tokens, 0));
-	assert.deepEqual(entries.map((entry) => entry.tokens), [10, 1, 2, 4, 6]);
-	assert.deepEqual(entries.map((entry) => entry.visibleTokens), [2, undefined, 2, undefined, 1]);
+	assert.deepEqual(entries.map((entry) => entry.tokens), [10, 1, 2, 3, 6]);
+	assert.deepEqual(entries.map((entry) => entry.visibleTokens), [1, undefined, 2, undefined, 1]);
 	assert.deepEqual(entries.map((entry) => entry.invisibleReasoning), [
-		{ tokens: 8, basis: "provider-reported", encoded: true },
+		{ tokens: 9, basis: "provider-reported", encoded: true },
 		undefined,
 		{ tokens: 4, basis: "signature-proxy", encoded: true },
 		undefined,
@@ -540,7 +558,7 @@ test("computeUsage uses provider reasoning per message and keeps signature estim
 	]);
 	assert.deepEqual(
 		entries.map((entry) => entry.text),
-		["abcde", "fghij", "12345678", "1234567890123456", "abcd"],
+		["abcde", "fghij", "abcdefgh", "abcdefghijklmnop", "abcd"],
 	);
 	assert.ok(!entries.some((entry) => entry.text.includes("signature")));
 });
@@ -701,4 +719,16 @@ test("toReportedUsage preserves known values and maps unknown nullable values to
 		percent: undefined,
 	});
 	assert.equal(toReportedUsage(undefined), undefined);
+});
+
+test("computeUsage estimates messages with the next request model's rates", () => {
+	const text = "Count these words, 1234, 你好.";
+	const messages: ContextEvent["messages"] = [{ role: "user", content: text, timestamp: 1 }];
+	const estimate = (id: string) => category(computeUsage({
+		snapshot: snapshot(), messages, nextRequestModel: { provider: "any", api: "any", id },
+	}).categories, "user-messages").tokens;
+
+	assert.deepEqual([estimate("claude-test"), estimate("gpt-test"), estimate("other")],
+		[textTokens(text, "anthropic"), textTokens(text, "openai"), textTokens(text, "generic")]);
+	assert.ok(estimate("claude-test") > estimate("gpt-test"));
 });

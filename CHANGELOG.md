@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+### New
+* `[views]` Estimate tokens with separate rates for Claude, GPT, and other models.
+
 ### Fixed
+* `[views]` Fix far too low token estimates for base64, CJK, and dense text ([#26](https://github.com/dimk90/pi-context-view/issues/26)).
 * `[views]` Treat the Model section as Pi's own prompt text in token diffs.
 
 

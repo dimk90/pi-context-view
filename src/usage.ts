@@ -3,7 +3,7 @@
  * prompt/tool decomposition with the live session messages into estimated
  * category totals. No pi API access — unit-testable.
  */
-import { type ContextEvent, type ContextUsage, convertToLlm, estimateTokens } from "@earendil-works/pi-coding-agent";
+import { type ContextEvent, type ContextUsage, convertToLlm } from "@earendil-works/pi-coding-agent";
 
 import {
 	BUILT_IN_TOOLS_LABEL,
@@ -19,19 +19,32 @@ import {
 	type UsagePreviewEntry,
 } from "./model.ts";
 import { isSameModel, type ModelIdentity } from "./model-identity.ts";
+import {
+	allocateWeightTokens,
+	messageTokens,
+	type ModelFamily,
+	modelFamily,
+	textTokens,
+	textWeight,
+	weightTokens,
+} from "./token-estimate.ts";
+
+/** Rough proxy for a signature's reasoning, which is no text and has no character class. */
+const SIGNATURE_CHARS_PER_TOKEN = 4;
 
 /**
  * Everything computeUsage needs; messages must already be synthetic-filtered and
  * carry the latest request's conversation changes.
  */
 export interface UsageInputs {
+	/** Prompt and tools, measured with the token rates of `nextRequestModel`'s family. */
 	snapshot: InjectionSnapshot;
 	messages: ContextEvent["messages"];
 	reported?: ReportedContextUsage;
 	modelLabel?: string;
 	/**
-	 * The next request's model; thinking of other models is left out, as Pi drops it.
-	 * Omit to count all thinking.
+	 * The next request's model; its family's token rates apply, and thinking of other
+	 * models is left out, as Pi drops it. Omit to use the generic rates and count all thinking.
 	 */
 	nextRequestModel?: ModelIdentity;
 	computedAt?: Date;
@@ -161,6 +174,7 @@ function classifyMessages(
 	messages: ContextEvent["messages"],
 	nextRequestModel: ModelIdentity | undefined,
 ): UsageCategory[] {
+	const family = modelFamily(nextRequestModel?.id);
 	const user: UsagePreviewEntry[] = [];
 	const assistantText: UsagePreviewEntry[] = [];
 	const assistantThinking: UsagePreviewEntry[] = [];
@@ -179,16 +193,16 @@ function classifyMessages(
 				user.push({
 					timestamp: message.timestamp,
 					breadcrumb: ["user"],
-					tokens: estimateTokens(message),
+					tokens: messageTokens(message, family),
 					text: contentToText(message.content),
 				});
 				break;
 			case "assistant": {
 				const texts = message.content.flatMap((block) => (block.type === "text" ? [block.text] : []));
-				assistantText.push(...blockEntries(message.timestamp, "text", texts));
+				assistantText.push(...blockEntries(message.timestamp, "text", texts, family));
 				// Pi drops another model's thinking and tool-call signatures; like deleted content, it gets no preview
 				if (nextRequestModel === undefined || isSameModel(message, nextRequestModel)) {
-					assistantThinking.push(...thinkingEntries(message));
+					assistantThinking.push(...thinkingEntries(message, family));
 				}
 				for (const block of message.content) {
 					if (block.type !== "toolCall")
@@ -198,7 +212,7 @@ function classifyMessages(
 					assistantToolCalls.push({
 						timestamp: message.timestamp,
 						breadcrumb: ["assistant", block.name],
-						tokens: textTokens(block.name.length + args.length),
+						tokens: textTokens(block.name + args, family),
 						text: `${block.name}(${args})`,
 						// The arguments sit between the call parentheses this entry adds around them
 						jsonSpan: { start: block.name.length + 1, end: block.name.length + 1 + args.length },
@@ -213,7 +227,7 @@ function classifyMessages(
 				customMessages.push(message);
 				break;
 			case "bashExecution": {
-				const tokens = transformedTokens(message);
+				const tokens = transformedTokens(message, family);
 				// The transform drops `!!` bash executions: they never reach the provider
 				if (tokens !== undefined) {
 					bashExecutions.push({
@@ -229,7 +243,7 @@ function classifyMessages(
 				compacted.push({
 					timestamp: message.timestamp,
 					breadcrumb: ["branch"],
-					tokens: transformedTokens(message) ?? 0,
+					tokens: transformedTokens(message, family) ?? 0,
 					text: message.summary,
 				});
 				break;
@@ -237,7 +251,7 @@ function classifyMessages(
 				compacted.push({
 					timestamp: message.timestamp,
 					breadcrumb: ["compaction"],
-					tokens: transformedTokens(message) ?? 0,
+					tokens: transformedTokens(message, family) ?? 0,
 					text: message.summary,
 				});
 				break;
@@ -245,7 +259,7 @@ function classifyMessages(
 	}
 
 	const toolOutput = aggregate("tool-output", "Tool Output", withoutEmpty([
-		...leavesFromGroups("tool-result", Map.groupBy(toolResults, (message) => message.toolName)),
+		...leavesFromGroups("tool-result", Map.groupBy(toolResults, (message) => message.toolName), family),
 		leaf("bash-executions", "Bash Executions", bashExecutions),
 	]));
 
@@ -257,7 +271,7 @@ function classifyMessages(
 		toolOutput,
 		// One category per injected customType
 		aggregate("extensions", "Extensions",
-			leavesFromGroups("custom-message", Map.groupBy(customMessages, (message) => message.customType))),
+			leavesFromGroups("custom-message", Map.groupBy(customMessages, (message) => message.customType), family)),
 		leaf("compacted-data", "Compacted Data", compacted),
 	]);
 }
@@ -292,12 +306,12 @@ function leafFromItem(item: InjectionItem): UsageCategory {
 
 /**
  * Tokens for a message as pi's LLM transform actually sends it, so wrapper text
- * `estimateTokens` alone cannot see (summary tags, `Ran ...` bash framing) is
+ * the session message alone does not show (summary tags, `Ran ...` bash framing) is
  * counted. Returns undefined for messages the transform excludes from context.
  */
-function transformedTokens(message: ContextEvent["messages"][number]): number | undefined {
+function transformedTokens(message: ContextEvent["messages"][number], family: ModelFamily): number | undefined {
 	const converted = convertToLlm([message])[0];
-	return converted === undefined ? undefined : estimateTokens(converted);
+	return converted === undefined ? undefined : messageTokens(converted, family);
 }
 
 /** Assistant-message shape narrowed out of the context event union. */
@@ -308,9 +322,10 @@ type AssistantContextMessage = Extract<ContextEvent["messages"][number], { role:
  * reasoning replaces a smaller visible-text estimate; signature-only estimates stay approximate metadata.
  * OpenAI Completions messages count visible thinking only, because hidden-reasoning replay is unmeasured.
  */
-function thinkingEntries(message: AssistantContextMessage): UsagePreviewEntry[] {
+function thinkingEntries(message: AssistantContextMessage, family: ModelFamily): UsagePreviewEntry[] {
 	const texts = message.content.flatMap((block) => (block.type === "thinking" ? [block.thinking] : []));
-	const visibleTokens = textTokens(texts.reduce((sum, text) => sum + text.length, 0));
+	const weights = texts.map((text) => textWeight(text, family));
+	const visibleTokens = weightTokens(weights.reduce((sum, weight) => sum + weight, 0));
 
 	// Completions usage.reasoning is generation cost, and its thinkingSignature holds replay data
 	// (a field name, reasoning_details, or Copilot reasoning_opaque) whose context cost is unmeasured
@@ -339,7 +354,7 @@ function thinkingEntries(message: AssistantContextMessage): UsagePreviewEntry[] 
 		}];
 	}
 
-	const allocations = allocateTextTokens(texts);
+	const allocations = allocateWeightTokens(weights);
 	const entries = texts.map((text, index): UsagePreviewEntry => ({
 		timestamp: message.timestamp,
 		breadcrumb: texts.length > 1
@@ -386,7 +401,7 @@ function createInvisibleReasoningEstimate(
 	// envelope and counts the reconstructed thinking, at a model-dependent ratio that
 	// measured either side of 4. See doc/THINKING.md.
 	return {
-		tokens: textTokens(signatureChars),
+		tokens: Math.ceil(signatureChars / SIGNATURE_CHARS_PER_TOKEN),
 		basis: "signature-proxy",
 		encoded: true,
 	};
@@ -405,36 +420,22 @@ function reportedReasoningTokens(message: AssistantContextMessage): number | und
 		: undefined;
 }
 
-/** Pool chars/4 rounding across all blocks while retaining one preview entry per block. */
-function allocateTextTokens(texts: readonly string[]): number[] {
-	const allocations = texts.map((text) => Math.floor(text.length / 4));
-	const target = textTokens(texts.reduce((sum, text) => sum + text.length, 0));
-	let remainder = target - allocations.reduce((sum, tokens) => sum + tokens, 0);
-	const rankedIndexes = texts
-		.map((text, index) => ({ index, remainder: text.length % 4 }))
-		.filter((candidate) => candidate.remainder > 0)
-		.sort((a, b) => b.remainder - a.remainder || a.index - b.index);
-	for (const candidate of rankedIndexes) {
-		if (remainder === 0)
-			break;
-		allocations[candidate.index] = (allocations[candidate.index] ?? 0) + 1;
-		remainder--;
-	}
-
-	return allocations;
-}
-
 /** String length from an optional or untyped signature field without exposing its contents. */
 function stringLength(value: unknown): number {
 	return typeof value === "string" ? value.length : 0;
 }
 
 /** Per-block entries; the block-index cell appears only for multi-block messages. */
-function blockEntries(timestamp: number, kind: string, texts: readonly string[]): UsagePreviewEntry[] {
+function blockEntries(
+	timestamp: number,
+	kind: string,
+	texts: readonly string[],
+	family: ModelFamily,
+): UsagePreviewEntry[] {
 	return texts.map((text, index) => ({
 		timestamp,
 		breadcrumb: texts.length > 1 ? ["assistant", `${kind} ${index + 1}/${texts.length}`] : ["assistant"],
-		tokens: textTokens(text.length),
+		tokens: textTokens(text, family),
 		text,
 	}));
 }
@@ -479,20 +480,16 @@ function withoutEmpty(categories: Array<UsageCategory | undefined>): UsageCatego
 function leavesFromGroups(
 	idPrefix: string,
 	groups: ReadonlyMap<string, ReadonlyArray<ToolResultContextMessage | CustomContextMessage>>,
+	family: ModelFamily,
 ): UsageCategory[] {
 	return [...groups].map(([label, messages]) => {
 		const entries = messages.map((message) => ({
 			timestamp: message.timestamp,
 			breadcrumb: [label],
-			tokens: estimateTokens(message),
+			tokens: messageTokens(message, family),
 			text: contentToText(message.content),
 		}));
 
 		return leaf(`${idPrefix}:${label}`, label, entries);
 	});
-}
-
-/** Same chars/4 heuristic pi's estimateTokens uses for text content. */
-function textTokens(chars: number): number {
-	return Math.ceil(chars / 4);
 }

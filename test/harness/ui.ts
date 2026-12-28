@@ -12,6 +12,7 @@ export type ViewFactory = Parameters<ExtensionUIContext["custom"]>[0];
 export const PLAIN_THEME = {
 	fg: (_color: string, text: string) => text,
 	bold: (text: string) => text,
+	underline: (text: string) => text,
 } as unknown as Theme;
 
 /** Build a view's component the way Pi's TUI does: 60 terminal rows, the plain theme, a no-op `done`. */

@@ -179,7 +179,7 @@ test("#11: a captured tool the payload drops that Pi did not hide is a deleted p
 	const items = injectionItems(session, snapshot);
 	const changes = items.find((item) => item.kind === "payload-change");
 	assert.deepEqual(changes?.sections?.map((part) => [part.label, part.toolDeclaration, part.tokens, part.diff]),
-		[["write", true, 0, { added: 0, removed: 5 }]], "the deletion removes the 5-token captured description");
+		[["write", true, 0, { added: 0, removed: 3 }]], "the deletion removes the 3-token captured description");
 
 	const builtins = items.find((item) => item.id === "tool:builtin");
 	assert.equal(builtins?.label, "Built-in Tools (1)");

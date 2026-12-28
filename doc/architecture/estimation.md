@@ -3,9 +3,6 @@
 Part of the [architecture](../ARCHITECTURE.md). How both views turn text into
 estimated tokens.
 
-> **Status:** planned, see [PLAN.md](../PLAN.md). The code still uses chars/4
-> for all text and models.
-
 Estimates are approximate and need not match Pi or provider totals. Usage
 reported by Pi is never changed: the header shows our estimate, marked `≈`,
 only when Pi reports no token count.
@@ -44,8 +41,10 @@ several families:
 | OpenAI    | Contains `gpt`             |
 | Generic   | Any other or unknown model |
 
-Usage uses the model of the next request, and Injections the model of the
-captured request. A model switch therefore changes the estimates.
+Usage uses the model of the next request. Injections uses the model the captured
+request went to, or the next request's model when that is unknown, as for a
+probe. Without a model, both use Generic. A model switch therefore changes the
+estimates.
 
 Rates fit current models only. Older models of a family use the same rates.
 
@@ -92,10 +91,18 @@ The UTF-16 code unit of the character selects the class:
 Cyrillic is separate because it costs Anthropic models half as much as other
 non-Latin alphabets.
 
+## Splitting Estimates
+
+`src/token-estimate.ts` weighs text in hundredths of a token, so sums are exact
+and only a final estimate rounds up. Section shares, thinking blocks, extension
+shares, and token diffs split these weights. A part keeps the class its
+characters have in the whole text, so an edit inside a base64 run still counts
+as Encoded.
+
 ## What Counts
 
-- Text uses the rates above. Images keep the fixed size from Pi's
-  `estimateTokens()`, 1,200 tokens each.
+- Text uses the rates above. The same text counts as in Pi's `estimateTokens()`,
+  and images keep its fixed size, 1,200 tokens each.
 - Compaction summaries, branch summaries, and context-visible bash messages are
   estimated after `convertToLlm()`, which adds wrapper text the provider
   receives. Messages it drops do not count.
@@ -110,20 +117,21 @@ non-Latin alphabets.
 Estimates are made only when a view opens, never in request handlers, so
 requests get no extra delay.
 
-Each text is scanned once by code unit, with a lookup table and no regular
-expressions. The model family changes only the rates, not the scan. A prototype
-took 4-7 ms per 1M characters on a laptop. This needs no cache or lazy stages.
+Each text is scanned by code unit with lookup tables, in linear time. Regular
+expressions check only runs long enough to be Encoded. The model family changes
+only the rates, not the scan. It takes 5-7 ms per 1M characters on a laptop, so
+it needs no cache or lazy stages.
 
 ## Accuracy
 
-Checked in December 2026 with a prototype. The error is the average difference
+Checked in December 2026. The error is the average difference
 from the real token count.
 
 | Check                                       | chars/4 error | New error |
 | ------------------------------------------- | ------------- | --------- |
-| Anthropic: 42 whole sessions                | 38%           | 3%        |
+| Anthropic: 48 whole sessions                | 39%           | 3%        |
 | Anthropic: new content of each request      | 42%           | 6%        |
-| OpenAI: 2 whole sessions                    | 8%            | 8%        |
+| OpenAI: 2 whole sessions                    | 4%            | 3%        |
 | OpenAI: same content, public tokenizer      | 12%           | 9%        |
 | Generic: same content, 2 public tokenizers  | 16%           | 7%        |
 

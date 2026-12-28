@@ -177,7 +177,8 @@ flowchart TD
 | `src/probe/token.ts`         | Carry the probe token through the async context of this extension's own send.                                 |
 | `src/pi-version.ts`          | Check the running Pi version against the oldest supported release.                                            |
 | `src/injections.ts`          | Rebuild the latest snapshot's baseline; measure it with marked changes, token diffs, and guard findings.      |
-| `src/token-diff.ts`          | Compare two texts word by word; turn changed characters into token diffs and word runs for previews.          |
+| `src/token-estimate.ts`      | Estimate tokens by character class and model family; weigh parts of a text for splits and diffs.              |
+| `src/token-diff.ts`          | Compare two texts word by word; turn changed words into token diffs and word runs for previews.               |
 | `src/system-prompt-rows.ts`  | Split prompt diffs into uncounted rows by source; name saved-line editors without guessing request editors.    |
 | `src/projection.ts`          | Rebuild filtered projections; apply the latest snapshot's conversation and fresh system changes for Usage.    |
 | `src/replay.ts`              | Replay recorded system state and changes; Usage prompt/tools and the live fallback.                           |

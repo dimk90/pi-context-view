@@ -8,7 +8,7 @@
  * carry no estimate of their own. The same split names the editors of each
  * System Prompt part's diff. Pure; no pi access.
  */
-import { charTokens, isPiPromptPart, SYSTEM_PROMPT_ITEM_ID } from "./measure.ts";
+import { isPiPromptPart, SYSTEM_PROMPT_ITEM_ID } from "./measure.ts";
 import {
 	AGGREGATE_SOURCE,
 	AGGREGATE_SOURCE_ID,
@@ -19,6 +19,7 @@ import {
 	sumTokenDiffs,
 	type TokenDiff,
 } from "./model.ts";
+import { characterWeights, type ModelFamily, sumWeights, weightTokens } from "./token-estimate.ts";
 
 /** Label of every `system prompt` row; lower case, like the other rows under a source. */
 const SYSTEM_PROMPT_ROW_LABEL = "system prompt";
@@ -35,13 +36,14 @@ const SYSTEM_PROMPT_ROW_LABEL = "system prompt";
 export function buildSystemPromptRows(
 	items: readonly InjectionItem[],
 	session: readonly InjectionItem[],
+	family: ModelFamily,
 ): InjectionItem[] {
 	const owners = new Map<string, RowDraft>();
 	const unattributed = createRowDraft(AGGREGATE_SOURCE);
 	const sessionById = new Map(session.map((item) => [item.id, item]));
 	for (const item of items) {
 		if (item.id === SYSTEM_PROMPT_ITEM_ID)
-			splitPromptDiff(item, owners, unattributed, sessionById.get(item.id));
+			splitPromptDiff(item, owners, unattributed, sessionById.get(item.id), family);
 		else if (item.source.native && (item.kind === "context-file" || item.kind === "skills")) {
 			collectUnattributedDiffs(item, unattributed, sessionById.get(item.id));
 		}
@@ -67,14 +69,14 @@ export function buildSystemPromptRows(
  * prompt order, then `unknown` for any other addition and every removal.
  * A request-only part's editor is always unknown. Undefined without a diff.
  */
-export function partEditors(part: InjectionItem): ChangeEditor[] | undefined {
+export function partEditors(part: InjectionItem, family: ModelFamily): ChangeEditor[] | undefined {
 	if (part.diff === undefined)
 		return undefined;
 	// References name contributed lines, never who edited them in this request
 	if (part.requestOnly === true)
 		return [{ type: "unknown" }];
 
-	const shares = ownerShares(part, part.diff.added);
+	const shares = ownerShares(part, part.diff.added, family);
 	const editors: ChangeEditor[] = shares.map(({ source, guess }) => ({
 		type: "extension",
 		source,
@@ -111,6 +113,7 @@ function splitPromptDiff(
 	owners: Map<string, RowDraft>,
 	unattributed: RowDraft,
 	session: InjectionItem | undefined,
+	family: ModelFamily,
 ): void {
 	const parts = prompt.children ?? [];
 	if (parts.length === 0) {
@@ -125,7 +128,7 @@ function splitPromptDiff(
 			continue;
 
 		let added = part.diff.added;
-		for (const share of ownerShares(part, part.diff.added)) {
+		for (const share of ownerShares(part, part.diff.added, family)) {
 			let owner = owners.get(share.source.id);
 			if (owner === undefined) {
 				owner = createRowDraft(share.source);
@@ -264,22 +267,26 @@ interface OwnerShare {
 }
 
 /**
- * Each extension's share of the tokens one part added, by the characters of
+ * Each extension's share of the tokens one part added, by the weight of
  * its lines in prompt order. Shares round cumulatively, like section shares,
  * so together they never exceed `added`; unattributed lines take no share.
  */
-function ownerShares(part: InjectionItem, added: number): OwnerShare[] {
+function ownerShares(part: InjectionItem, added: number, family: ModelFamily): OwnerShare[] {
 	const references = (part.injectedReferences ?? [])
 		.filter((reference) => !isUnattributedSource(reference.source))
 		.sort((a, b) => a.start - b.start);
-	let chars = 0;
+	if (references.length === 0)
+		return [];
+
+	const weights = characterWeights(part.text, family);
+	let weight = 0;
 	let allocated = 0;
 	const shares: OwnerShare[] = [];
 	for (const owned of Map.groupBy(references, (reference) => reference.source.id).values()) {
 		const text = owned.map((reference) => part.text.slice(reference.start, reference.end)).join("");
-		chars += text.length;
+		weight += owned.reduce((sum, reference) => sum + sumWeights(weights, reference.start, reference.end), 0);
 
-		const tokens = Math.min(added, charTokens(chars)) - allocated;
+		const tokens = Math.min(added, weightTokens(weight)) - allocated;
 		allocated += tokens;
 		if (tokens > 0) {
 			const guess = owned.some((reference) => reference.attribution === "guess");

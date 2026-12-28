@@ -21,9 +21,10 @@ base: pi's default text for prompt parts, the session for tools and messages,
 and the captured request's removed lines for payload findings. Diff-only
 system prompt rows repeat the prompt diffs split by source, not a new comparison.
 
-- Changed characters round up to tokens. For changed text, reconcile rounding
+- Changed words round up to tokens, each at the rate it has in its full text
+  ([estimation.md](estimation.md#splitting-estimates)). For changed text, reconcile rounding
   so the base estimate plus additions minus removals equals the request
-  estimate; assign the difference to a side with changed characters.
+  estimate; assign the difference to a side with changed words.
 - Equal texts have no diff, even when their allocated shares round differently.
   Never remove more than the base or add more than the request estimate. If
   uncounted framing would violate those bounds, use a whole replacement.
@@ -170,7 +171,7 @@ Skills diffs. Usage does not build these rows; its categories stay unchanged.
 
 For each System Prompt part, group its non-unattributed references by source
 in first-appearance order. Allocate the part's added tokens from those lines'
-characters with cumulative chars/4 rounding, capped at the part's `+N`.
+characters with cumulative rounding, capped at the part's `+N`.
 Give all remaining additions and every removal to `unattributed`: Pi does not
 report who edited or deleted prompt content. Instruction-file and skill
 diffs go there whole, including the removal of session-only children. Dropped
@@ -209,8 +210,8 @@ provenance. Neither identifies an extension. Pi adds no custom context messages:
 by `customType`; its categories and message accounting are unchanged.
 
 One `messages (N)` item holds labeled sections, not child items. `N` counts
-messages sent, excluding deletions. Message estimates use Pi's
-`estimateTokens`; the row sums the counted sections. Each changed message's
+messages sent, excluding deletions. Message estimates follow
+[Token Estimation](estimation.md#what-counts); the row sums the counted sections. Each changed message's
 content-only preview compares with its session original, and the row sums
 those diffs. A modified message's section counts the request version and keeps
 the redacted original as preview-only metadata, never as a second section;
@@ -221,7 +222,7 @@ message sections carry `requestOnly`. Message sections also carry their
 
 One `payload changes (N)` item of kind `payload-change` holds one section per
 guard finding, in guard order. `N` counts every finding, deletions included.
-Each section's estimate counts only added lines using chars/4; its diff compares
+Each section's estimate counts only added lines; its diff compares
 those lines with the removed captured-request lines. The row sums the section
 estimates and diffs. Sections keep both sets of lines for previews, and typed
 `toolDeclaration` metadata distinguishes tool names from message-part labels.

@@ -8,22 +8,17 @@
  * capture or probe module.
  */
 import { getCurrentSystemMessage } from "@earendil-works/pi-ai";
-import {
-	type BuildSystemPromptOptions,
-	estimateTokens,
-	type SessionEntry,
-	type ToolInfo,
-} from "@earendil-works/pi-coding-agent";
+import type { BuildSystemPromptOptions, SessionEntry, ToolInfo } from "@earendil-works/pi-coding-agent";
 
 import {
 	analyzeSystemPrompt,
 	isPiPromptPart,
 	type PromptChanges,
 	SYSTEM_PROMPT_ITEM_ID,
-	textTokens,
 	type ToolSlice,
 } from "./measure.ts";
 import { messagePreview } from "./message-preview.ts";
+import type { ModelIdentity } from "./model-identity.ts";
 import {
 	AGGREGATE_SOURCE,
 	buildSnapshot,
@@ -56,6 +51,7 @@ import type {
 } from "./snapshot.ts";
 import { buildSystemPromptRows, partEditors } from "./system-prompt-rows.ts";
 import { type DiffSide, measureTokenDiff } from "./token-diff.ts";
+import { messageTokens, type ModelFamily, modelFamily, textTokens } from "./token-estimate.ts";
 import { type SystemMessage, systemMessageText } from "./transcript.ts";
 
 /** Row label of a payload change, by the message part it changed. */
@@ -91,6 +87,8 @@ export interface InjectionsInput {
 	/** Live prompt and active tools, used only when the branch recorded no system state. */
 	readonly systemPrompt: string;
 	readonly activeToolNames: readonly string[];
+	/** The next request's model; its token rates apply when the guard did not see which model got the request. */
+	readonly nextRequestModel?: ModelIdentity;
 }
 
 /**
@@ -102,11 +100,12 @@ export interface InjectionsInput {
 export function buildInjectionsSnapshot(input: InjectionsInput): InjectionSnapshot {
 	const baseline = readProjection(input.entries, input.snapshot.leafId, input.filterMessages);
 	const findings = guardFindings(input.snapshot.guard);
-	const prompt = measureRequestPrompt(input, baseline.map(({ message }) => message));
+	const family = modelFamily(dispatchedModel(input.snapshot.guard) ?? input.nextRequestModel?.id);
+	const prompt = measureRequestPrompt(input, baseline.map(({ message }) => message), family);
 	const items = [
 		...prompt.items,
-		...measureMessages(input, baseline),
-		...measurePayloadChanges(findings),
+		...measureMessages(input, baseline, family),
+		...measurePayloadChanges(findings, family),
 	];
 
 	return { ...buildSnapshot(items), hiddenTools: prompt.hiddenTools };
@@ -118,7 +117,14 @@ export function buildInjectionsSnapshot(input: InjectionsInput): InjectionSnapsh
  */
 export function buildFallbackInjectionsSnapshot(input: NativeSnapshotInput): InjectionSnapshot {
 	const native = measureNativePrompt(input);
-	return { ...buildSnapshot(withPromptDiffs(native.items, native.items)), hiddenTools: native.hiddenTools };
+	const items = withPromptDiffs(native.items, native.items, input.modelFamily ?? "generic");
+
+	return { ...buildSnapshot(items), hiddenTools: native.hiddenTools };
+}
+
+/** ID of the model a paired request went to; undefined for a probe, which reaches none. */
+function dispatchedModel(guard: GuardResult): string | undefined {
+	return guard.status === "pending" ? undefined : guard.dispatch?.model;
 }
 
 /** Findings of every compared channel; a pending guard has none yet. */
@@ -142,15 +148,19 @@ interface RequestPrompt {
  * it. A tool Pi hid is left out, whatever structured change it had. A branch
  * with no recorded system state uses the live prompt and tools.
  */
-function measureRequestPrompt(input: InjectionsInput, baseline: readonly RequestMessage[]): RequestPrompt {
+function measureRequestPrompt(
+	input: InjectionsInput,
+	baseline: readonly RequestMessage[],
+	family: ModelFamily,
+): RequestPrompt {
 	const hiddenTools = input.snapshot.hiddenTools ?? [];
 	const base = getCurrentSystemMessage(baseline);
 	const forced = input.snapshot.forcedPrompt;
 	if (base === undefined) {
-		const live = { ...input, options: { ...input.options, hiddenTools: [...hiddenTools] } };
+		const live = { ...input, modelFamily: family, options: { ...input.options, hiddenTools: [...hiddenTools] } };
 		const native = measureNativePrompt({ ...live, forcedPrompt: forced });
 		const session = forced === undefined ? native : measureNativePrompt(live);
-		return { items: withPromptDiffs(native.items, session.items), hiddenTools: native.hiddenTools };
+		return { items: withPromptDiffs(native.items, session.items, family), hiddenTools: native.hiddenTools };
 	}
 
 	const request = applySystemChanges(base, input.snapshot.changes.system);
@@ -161,7 +171,7 @@ function measureRequestPrompt(input: InjectionsInput, baseline: readonly Request
 		...replayedToolSlices(base, request.deletedTools, input.allTools)
 			.map((tool) => withToolChange(tool, "deleted")),
 	];
-	const options = { homeDir: process.env.HOME, customPrompt: input.options.customPrompt };
+	const options = { homeDir: process.env.HOME, customPrompt: input.options.customPrompt, modelFamily: family };
 	const additions = { sources: input.promptSources };
 	const measured = markForcedPrompt(analyzeSystemPrompt(
 		forced ?? systemMessageText(request.state),
@@ -177,7 +187,7 @@ function measureRequestPrompt(input: InjectionsInput, baseline: readonly Request
 	const items = edited === undefined ? measured : withForcedEdits(measured, edited);
 
 	return {
-		items: withPromptDiffs(items, measureSessionPrompt(input, base, hiddenTools)),
+		items: withPromptDiffs(items, measureSessionPrompt(input, base, hiddenTools, family), family),
 		hiddenTools: declarations.hiddenNames,
 	};
 }
@@ -263,13 +273,14 @@ function measureSessionPrompt(
 	input: InjectionsInput,
 	base: SystemMessage,
 	hiddenTools: readonly string[],
+	family: ModelFamily,
 ): InjectionItem[] {
 	const session = applySystemChanges(base, []);
 	const declared = splitHiddenTools(session.declarations, hiddenTools).declared;
 
 	return analyzeSystemPrompt(
 		systemMessageText(session.state),
-		{ homeDir: process.env.HOME, customPrompt: input.options.customPrompt },
+		{ homeDir: process.env.HOME, customPrompt: input.options.customPrompt, modelFamily: family },
 		replayedToolSlices(session.state, declared, input.allTools),
 		{ sources: input.promptSources },
 		{ replayed: session.prompt.replayed },
@@ -307,7 +318,11 @@ interface MeasuredMessage {
  * additions, which carry no position, in capture order. `N` counts the
  * messages the request sent, so deletions are left out.
  */
-function measureMessages(input: InjectionsInput, baseline: readonly ProjectedMessage[]): InjectionItem[] {
+function measureMessages(
+	input: InjectionsInput,
+	baseline: readonly ProjectedMessage[],
+	family: ModelFamily,
+): InjectionItem[] {
 	const changes = input.snapshot.changes.conversation;
 	const prompts = userPromptNumbers(input);
 	const requestPrompt = input.snapshot.leafId === null ? undefined : prompts.get(input.snapshot.leafId);
@@ -328,12 +343,12 @@ function measureMessages(input: InjectionsInput, baseline: readonly ProjectedMes
 		const change = targets.get(entry);
 		const userPrompt = prompts.get(entry.entryId);
 		if (change !== undefined)
-			messages.push(changedMessagePart(change, entry.message, userPrompt));
+			messages.push(changedMessagePart(change, entry.message, userPrompt, family));
 		else if (entry.message.role === "custom") {
-			messages.push({ section: { ...messageSection(entry.message), message: { userPrompt } }, sent: true });
+			messages.push({ section: { ...messageSection(entry.message, family), message: { userPrompt } }, sent: true });
 		}
 	}
-	messages.push(...unplaced.map((change) => changedMessagePart(change, undefined, requestPrompt)));
+	messages.push(...unplaced.map((change) => changedMessagePart(change, undefined, requestPrompt, family)));
 
 	return messages.length === 0 ? [] : [createMessagesItem(messages)];
 }
@@ -395,11 +410,12 @@ function changedMessagePart(
 	change: ConversationChange,
 	original: RequestMessage | undefined,
 	userPrompt: number | undefined,
+	family: ModelFamily,
 ): MeasuredMessage {
 	switch (change.type) {
 		case "added": {
-			const section = messageSection(change.message, true);
-			const diff = measureTokenDiff(undefined, section);
+			const section = messageSection(change.message, family, true);
+			const diff = measureTokenDiff(undefined, section, family);
 			return {
 				section: {
 					...section, change: "added", requestOnly: true, message: { userPrompt }, ...diffField(diff),
@@ -408,13 +424,13 @@ function changedMessagePart(
 			};
 		}
 		case "modified": {
-			const request = { ...messageSection(change.message, true), change: "modified" as const, requestOnly: true,
-				message: { userPrompt } };
+			const request = { ...messageSection(change.message, family, true), change: "modified" as const,
+				requestOnly: true, message: { userPrompt } };
 			if (original === undefined)
 				return { section: request, sent: true };
 
-			const session = messageSection(original);
-			const diff = measureTokenDiff(session, request);
+			const session = messageSection(original, family);
+			const diff = measureTokenDiff(session, request, family);
 			return {
 				section: { ...request, ...diffField(diff),
 					message: { userPrompt, original: { text: session.text, jsonSpan: session.jsonSpan } } },
@@ -430,21 +446,21 @@ function changedMessagePart(
 				};
 			}
 
-			const session = messageSection(original);
-			const diff = measureTokenDiff(session, { text: "", tokens: 0 });
+			const session = messageSection(original, family);
+			const diff = measureTokenDiff(session, { text: "", tokens: 0 }, family);
 			return { section: { ...session, tokens: 0, ...deleted, ...diffField(diff) }, sent: false };
 		}
 	}
 }
 
 /** One message as a preview part: labeled by its customType or role, with its content-only preview. */
-function messageSection(message: RequestMessage, redacted = false): InjectionSection {
+function messageSection(message: RequestMessage, family: ModelFamily, redacted = false): InjectionSection {
 	const { text, jsonSpan } = messagePreview(message, redacted);
 
 	return {
 		label: message.role === "custom" ? message.customType : message.role,
 		text,
-		tokens: estimateTokens(message),
+		tokens: messageTokens(message, family),
 		...(jsonSpan === undefined ? {} : { jsonSpan }),
 	};
 }
@@ -461,21 +477,21 @@ function messageSection(message: RequestMessage, redacted = false): InjectionSec
  * compares the added lines with the removed ones, the lines of the captured
  * request.
  */
-function measurePayloadChanges(findings: readonly GuardFinding[]): InjectionItem[] {
+function measurePayloadChanges(findings: readonly GuardFinding[], family: ModelFamily): InjectionItem[] {
 	if (findings.length === 0)
 		return [];
 
 	const sections = findings.map((finding): InjectionSection => {
 		const text = finding.lines.filter((line) => line.type === "added").map((line) => line.text).join("\n");
 		const removed = finding.lines.filter((line) => line.type === "removed").map((line) => line.text).join("\n");
-		const base = removed.length === 0 ? undefined : { text: removed, tokens: textTokens(removed) };
-		const tokens = textTokens(text);
+		const base = removed.length === 0 ? undefined : { text: removed, tokens: textTokens(removed, family) };
+		const tokens = textTokens(text, family);
 
 		return {
 			label: finding.type === "payload-change" ? PAYLOAD_CHANGE_LABELS[finding.part] : finding.name,
 			text,
 			tokens,
-			...diffField(measureTokenDiff(base, { text, tokens })),
+			...diffField(measureTokenDiff(base, { text, tokens }, family)),
 			...(finding.type === "payload-tool-change" ? { toolDeclaration: true } : {}),
 			changedLines: finding.lines,
 		};
@@ -512,7 +528,11 @@ function measurePayloadChanges(findings: readonly GuardFinding[]): InjectionItem
  * the session saves part of its diff and who made it. The `system prompt` rows
  * that split these prompt changes by source follow the items.
  */
-function withPromptDiffs(items: readonly InjectionItem[], session: readonly InjectionItem[]): InjectionItem[] {
+function withPromptDiffs(
+	items: readonly InjectionItem[],
+	session: readonly InjectionItem[],
+	family: ModelFamily,
+): InjectionItem[] {
 	const sessionById = new Map<string, InjectionItem>();
 	for (const item of session) {
 		sessionById.set(item.id, item);
@@ -525,10 +545,11 @@ function withPromptDiffs(items: readonly InjectionItem[], session: readonly Inje
 		sessionItems: session,
 		sentIds: new Set(items.map((item) => item.id)),
 		forced: items.some((item) => item.id === SYSTEM_PROMPT_ITEM_ID && item.change === "forced"),
+		family,
 	};
 	const diffed = items.map((item) => withItemDiff(item, context, false));
 
-	return [...diffed, ...buildSystemPromptRows(diffed, session)];
+	return [...diffed, ...buildSystemPromptRows(diffed, session, family)];
 }
 
 /** The session's prompt and tool items that request items compare with. */
@@ -541,6 +562,8 @@ interface DiffContext {
 	readonly sentIds: ReadonlySet<string>;
 	/** True when the request carried a forced prompt, whose text the session never keeps. */
 	readonly forced: boolean;
+	/** Model family both sides were measured with. */
+	readonly family: ModelFamily;
 }
 
 /**
@@ -560,7 +583,7 @@ function withItemDiff(item: InjectionItem, context: DiffContext, promptPart: boo
 		const requestOnly = isRequestOnly(item, context);
 		const diffed: InjectionItem = {
 			...item,
-			...diffField(measureTokenDiff(base, request)),
+			...diffField(measureTokenDiff(base, request, context.family)),
 			...(requestOnly ? {
 				requestOnly: true,
 				sessionOriginal: context.sessionById.has(item.id) || base !== undefined,
@@ -569,7 +592,7 @@ function withItemDiff(item: InjectionItem, context: DiffContext, promptPart: boo
 		if (!promptPart)
 			return diffed;
 
-		const editors = partEditors(diffed);
+		const editors = partEditors(diffed, context.family);
 		const textDiff = diffed.diff === undefined ? undefined : partTextDiff(item, base, request);
 		return {
 			...diffed,
@@ -585,7 +608,7 @@ function withItemDiff(item: InjectionItem, context: DiffContext, promptPart: boo
 	const sessionOnly = (context.sessionById.get(item.id)?.children ?? []).filter((child) => !sent.has(child.id));
 	const diff = sumTokenDiffs([
 		...diffed.map((child) => child.diff),
-		...sessionOnly.map((child) => removedDiff(defaultSide(child, parts))),
+		...sessionOnly.map((child) => removedDiff(defaultSide(child, parts, context.family), context.family)),
 	]);
 
 	return {
@@ -670,10 +693,10 @@ function itemBase(item: InjectionItem, context: DiffContext, promptPart: boolean
 	if (promptPart && !isPiPromptPart(item.id)) {
 		if (item.change !== "deleted")
 			return undefined;
-		return session ?? { text: item.text, tokens: textTokens(item.text) };
+		return session ?? { text: item.text, tokens: textTokens(item.text, context.family) };
 	}
 
-	return session === undefined ? undefined : defaultSide(session, promptPart);
+	return session === undefined ? undefined : defaultSide(session, promptPart, context.family);
 }
 
 /**
@@ -681,7 +704,7 @@ function itemBase(item: InjectionItem, context: DiffContext, promptPart: boolean
  * extension lines in it, nothing of an extension's own part or of a part a
  * replacement dropped, and any other item whole.
  */
-function defaultSide(item: InjectionItem, promptPart: boolean): DiffSide | undefined {
+function defaultSide(item: InjectionItem, promptPart: boolean, family: ModelFamily): DiffSide | undefined {
 	if (item.dropped === true)
 		return undefined;
 	if (!promptPart)
@@ -695,7 +718,7 @@ function defaultSide(item: InjectionItem, promptPart: boolean): DiffSide | undef
 
 	const text = withoutReferences(item.text, references);
 
-	return { text, tokens: textTokens(text) };
+	return { text, tokens: textTokens(text, family) };
 }
 
 /**
@@ -708,7 +731,7 @@ function defaultPromptSide(context: DiffContext): DiffSide | undefined {
 	if (prompt === undefined)
 		return undefined;
 
-	const parts = prompt.children?.map((part) => defaultSide(part, true)) ?? [prompt];
+	const parts = prompt.children?.map((part) => defaultSide(part, true, context.family)) ?? [prompt];
 	const records = context.sessionItems.filter((item) =>
 		(item.kind === "context-file" || item.kind === "skills") && !context.sentIds.has(item.id));
 	const sides = [...parts, ...records].filter((side): side is DiffSide => side !== undefined && side.text.length > 0);
@@ -732,8 +755,8 @@ function withoutReferences(text: string, references: readonly InjectedReference[
 }
 
 /** The removal of a whole base, or undefined when there is none. */
-function removedDiff(base: DiffSide | undefined): TokenDiff | undefined {
-	return base === undefined ? undefined : measureTokenDiff(base, { text: "", tokens: 0 });
+function removedDiff(base: DiffSide | undefined, family: ModelFamily): TokenDiff | undefined {
+	return base === undefined ? undefined : measureTokenDiff(base, { text: "", tokens: 0 }, family);
 }
 
 /** `{ diff }` when there is one, so unchanged items carry no extra key. */
