@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## [0.11.0] - 28.12.2026
+
+Makes token estimates much closer to the usage reported by providers, with separate rates
+for Claude, GPT, and other models, and for base64, CJK, and other kinds of text.
 
 ### New
 * `[views]` Estimate tokens with separate rates for Claude, GPT, and other models.
