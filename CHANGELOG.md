@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.11.1] - 29.12.2026
+
+### Fixed
+* `[command]` Keep emoji intact when shortening long command messages ([#27](https://github.com/dimk90/pi-context-view/pull/27) by @monlex13).
+
+
 ## [0.11.0] - 28.12.2026
 
 Makes token estimates much closer to the usage reported by providers, with separate rates
