@@ -84,6 +84,41 @@ test("reportCommandMessage sanitizes and caps untrusted message text", () => {
 	assert.ok(notified[1]?.message.endsWith("\u2026"));
 });
 
+test("reportConfigDefaults keeps emoji intact at the message limit", () => {
+	const { context, notified } = createNotifyingContext();
+	const prefix = "Created default configuration: ";
+	const directory = `/home/${`${"x".repeat(100)}/`.repeat(4)}`;
+	const boundary = directory + "x".repeat(498 - prefix.length - directory.length);
+
+	reportConfigDefaults(context, { type: "created", filePath: "/home/😀/pi-context-view.json" });
+	reportConfigDefaults(context, { type: "created", filePath: `${boundary}😀/pi-context-view.json` });
+	reportConfigDefaults(context, { type: "created", filePath: `${boundary.slice(0, -1)}😀/pi-context-view.json` });
+
+	assert.equal(notified[0]?.message, `${prefix}/home/😀/pi-context-view.json`);
+	assert.equal(notified[1]?.message, `${prefix}${boundary}…`);
+	assert.equal(notified[2]?.message, `${prefix}${boundary.slice(0, -1)}😀…`);
+});
+
+test("reportCommandMessage preserves the limit and unchanged text", () => {
+	const { context, notified } = createNotifyingContext();
+
+	reportCommandMessage(context, "plain text", "info");
+	reportCommandMessage(context, "x".repeat(500), "info");
+	reportCommandMessage(context, "x".repeat(501), "info");
+	reportCommandMessage(context, "😀".repeat(250), "info");
+	reportCommandMessage(context, "😀".repeat(5000), "info");
+	reportCommandMessage(context, "-999999", "info");
+	reportCommandMessage(context, "9".repeat(10000), "info");
+
+	assert.equal(notified[0]?.message, "plain text");
+	assert.equal(notified[1]?.message, "x".repeat(500));
+	assert.equal(notified[2]?.message, `${"x".repeat(499)}…`);
+	assert.equal(notified[3]?.message, "😀".repeat(250));
+	assert.equal(notified[4]?.message, `${"😀".repeat(249)}…`);
+	assert.equal(notified[5]?.message, "-999999");
+	assert.equal(notified[6]?.message, `${"9".repeat(499)}…`);
+});
+
 test("reportViewUnavailable names the refused view instead of the whole command", () => {
 	const { context, notified } = createNotifyingContext();
 

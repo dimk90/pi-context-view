@@ -188,5 +188,12 @@ export function reportIconStyleSave(context: ExtensionCommandContext, result: Co
 
 /** Shorten over-long text with an ellipsis marker. */
 function truncate(text: string, maxLength: number): string {
-	return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1)}…`;
+	if (text.length <= maxLength)
+		return text;
+	let end = maxLength - 1;
+	const before = text.charCodeAt(end - 1);
+	const after = text.charCodeAt(end);
+	if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff)
+		end--;
+	return `${text.slice(0, end)}…`;
 }
