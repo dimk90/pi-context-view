@@ -624,6 +624,82 @@ test("computeUsage counts only visible thinking for OpenAI Completions messages"
 	assert.deepEqual(thinking.entries, [{ timestamp: 10, breadcrumb: ["assistant"], tokens: 2, text: "abcdefgh" }]);
 });
 
+test("computeUsage ignores reported reasoning when no replayable thinking or signature remains", () => {
+	const base = assistantMessage();
+	assert.equal(base.role, "assistant");
+	for (const api of [
+		"openai-responses",
+		"azure-openai-responses",
+		"openai-codex-responses",
+		"example-codex-responses",
+		"anthropic-messages",
+	]) {
+		const message = { ...base, api, provider: "custom" } as const;
+		const nextRequestModel: ModelIdentity = {
+			provider: message.provider,
+			api: message.api,
+			id: message.model,
+		};
+		const messages: ContextEvent["messages"] = [
+			{
+				...message,
+				timestamp: 10,
+				content: [{ type: "text", text: "trimmed answer", textSignature: "{\"v\":1,\"id\":\"msg_1\"}" }],
+				usage: { ...base.usage, reasoning: 17_519 },
+			},
+			{
+				...message,
+				timestamp: 20,
+				content: [
+					{ type: "thinking", thinking: "", thinkingSignature: "opaque-response-item" },
+					{ type: "text", text: "kept answer" },
+				],
+				usage: { ...base.usage, reasoning: 40 },
+			},
+		];
+
+		const usage = computeUsage({ snapshot: snapshot(), messages, nextRequestModel });
+		const thinking = category(usage.categories, "assistant-thinking");
+
+		assert.equal(thinking.tokens, 40, api);
+		assert.deepEqual(thinking.entries, [{
+			timestamp: 20,
+			breadcrumb: ["assistant"],
+			tokens: 40,
+			visibleTokens: 0,
+			invisibleReasoning: { tokens: 40, basis: "provider-reported", encoded: true },
+			text: "",
+		}], api);
+	}
+});
+
+test("computeUsage keeps reported reasoning when an opaque text signature remains", () => {
+	const base = assistantMessage();
+	assert.equal(base.role, "assistant");
+	const message = {
+		...base,
+		api: "example-generative",
+		provider: "custom",
+		content: [{ type: "text" as const, text: "answer", textSignature: "opaque-reasoning-envelope" }],
+		usage: { ...base.usage, reasoning: 30 },
+	};
+	const usage = computeUsage({
+		snapshot: snapshot(),
+		messages: [message],
+		nextRequestModel: { provider: message.provider, api: message.api, id: message.model },
+	});
+	const thinking = category(usage.categories, "assistant-thinking");
+	assert.equal(thinking.tokens, 30);
+	assert.deepEqual(thinking.entries, [{
+		timestamp: 2,
+		breadcrumb: ["assistant"],
+		tokens: 30,
+		visibleTokens: 0,
+		invisibleReasoning: { tokens: 30, basis: "provider-reported", encoded: false },
+		text: "",
+	}]);
+});
+
 test("computeUsage counts only the next request model's thinking", () => {
 	const base = assistantMessage();
 	assert.equal(base.role, "assistant");
