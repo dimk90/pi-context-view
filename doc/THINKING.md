@@ -93,6 +93,22 @@ these messages also stay visible-only:
   latest one with the joined visible text. It sends the value even when the
   thinking text is empty.
 
+## Reported reasoning requires remaining replayable content
+
+A context edit or history projection can remove an assistant message's
+thinking blocks and tool calls while its historical `usage.reasoning`
+remains. When no visible thinking text or reasoning signature
+(`thinkingSignature`, `thoughtSignature`, or an opaque `textSignature`)
+remains, the next request has nothing to replay for that reasoning and the
+estimator ignores the historical count instead of showing an empty
+provider-reported entry. A JSON v1 `textSignature` encoding only a message
+`id` is metadata rather than reasoning material. This is keyed on the
+remaining message content, not on an API name: custom APIs that share a known
+transcript conversion must behave the same as its built-in name. Messages that
+still carry visible thinking text or a reasoning signature keep using
+`usage.reasoning`, as do OpenAI Responses messages that retain their signed
+thinking block.
+
 Since Pi 1.3.0, a request drops the thinking blocks of assistant messages from
 another provider, API, or model, and their tool calls' `thoughtSignature`.
 The estimator skips such messages entirely: no counted tokens, no signature

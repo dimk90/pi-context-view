@@ -321,6 +321,7 @@ type AssistantContextMessage = Extract<ContextEvent["messages"][number], { role:
  * Build thinking previews while accounting once per assistant message. Provider-reported
  * reasoning replaces a smaller visible-text estimate; signature-only estimates stay approximate metadata.
  * OpenAI Completions messages count visible thinking only, because hidden-reasoning replay is unmeasured.
+ * Other messages count reported reasoning only when replayable thinking text or a signature remains.
  */
 function thinkingEntries(message: AssistantContextMessage, family: ModelFamily): UsagePreviewEntry[] {
 	const texts = message.content.flatMap((block) => (block.type === "thinking" ? [block.thinking] : []));
@@ -330,7 +331,12 @@ function thinkingEntries(message: AssistantContextMessage, family: ModelFamily):
 	// Completions usage.reasoning is generation cost, and its thinkingSignature holds replay data
 	// (a field name, reasoning_details, or Copilot reasoning_opaque) whose context cost is unmeasured
 	const visibleOnly = message.api === "openai-completions";
-	const reportedTokens = visibleOnly ? undefined : reportedReasoningTokens(message);
+	// A removed thinking block or signature can leave only historical generation usage behind.
+	const hasReplayableReasoning = texts.some((text) => text.length > 0) || message.content.some((block) =>
+		(block.type === "thinking" && stringLength(block.thinkingSignature) > 0)
+		|| (block.type === "toolCall" && stringLength(block.thoughtSignature) > 0)
+		|| (block.type === "text" && hasOpaqueTextSignature(block.textSignature)));
+	const reportedTokens = visibleOnly || !hasReplayableReasoning ? undefined : reportedReasoningTokens(message);
 	const countedTokens = Math.max(visibleTokens, reportedTokens ?? 0);
 	const signatureChars = visibleOnly ? 0 : message.content.reduce((sum, block) => {
 		if (block.type === "thinking")
@@ -405,6 +411,21 @@ function createInvisibleReasoningEstimate(
 		basis: "signature-proxy",
 		encoded: true,
 	};
+}
+
+/** Text signatures other than a Responses message-id envelope can carry opaque reasoning. */
+function hasOpaqueTextSignature(signature: unknown): boolean {
+	if (typeof signature !== "string" || signature.length === 0)
+		return false;
+	if (!signature.startsWith("{"))
+		return true;
+	try {
+		const parsed = JSON.parse(signature) as { v?: unknown; id?: unknown };
+		return !(parsed.v === 1 && typeof parsed.id === "string");
+	}
+	catch {
+		return true;
+	}
 }
 
 /** Accept only a finite, non-negative provider reasoning count from possibly old session data. */
